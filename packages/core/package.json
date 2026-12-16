@@ -1,0 +1,19 @@
+{
+  "name": "@anydive/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@anydive/protocol": "workspace:*",
+    "smol-toml": "1.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@anydive/device": "workspace:*",
+    "@anydive/providers": "workspace:*"
+  }
+}

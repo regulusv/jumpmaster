@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Files</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>.layout{display:flex;gap:16px;align-items:flex-start}.side{width:200px}.folder{display:block;width:100%;text-align:left;margin-bottom:4px}.folder[aria-current=true]{background:#e8f0fe;font-weight:600}.folder.over{outline:2px solid #0a66d8}
+.files{width:640px}.file{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid #eee;cursor:default;user-select:none}.file[aria-selected=true]{background:#e8f0fe}.file span{flex:1}
+.toolbar{display:flex;gap:8px;margin-bottom:10px;align-items:center}</style></head>
+<body><header class="app"><h1>Files</h1><span class="muted" id="where"></span></header>
+<main><div class="layout"><nav class="card side" aria-label="Folders" id="side"></nav>
+<section class="card files"><div class="toolbar"><button id="new-folder">New folder</button><button id="rename" disabled>Rename</button><span id="move-slot" class="row"></span></div>
+<div id="namebox" class="row hidden" style="margin-bottom:10px"><input type="text" id="name-input" aria-label="Name" autocomplete="off"><button class="primary" id="name-ok">OK</button><button id="name-cancel">Cancel</button></div>
+<div role="listbox" aria-label="Files" id="list"></div></section></div></main>
+<script>
+__state = { folders: ["Documents", "Photos", "Archive"], files: [
+  { name: "draft final v2.txt", folder: "Documents" }, { name: "receipt-march.pdf", folder: "Documents" }, { name: "notes.txt", folder: "Documents" },
+  { name: "receipt-april.pdf", folder: "Documents" }, { name: "budget.xlsx", folder: "Documents" }, { name: "receipt-may.pdf", folder: "Documents" },
+  { name: "beach.jpg", folder: "Photos" }, { name: "receipt-scan.jpg", folder: "Photos" }, { name: "old-taxes-2023.pdf", folder: "Archive" },
+], current: "Documents" };
+let selected = null, naming = null;
+function render() {
+  const side = $("#side"); side.innerHTML = "";
+  for (const f of __state.folders)
+    side.append(el("button", { class: "folder", "aria-current": String(f === __state.current), "aria-label": "Folder " + f, "data-folder": f, onclick: () => { __state.current = f; selected = null; render(); } }, "📁 " + f));
+  $("#where").textContent = __state.current;
+  const list = $("#list"); list.innerHTML = "";
+  for (const file of __state.files.filter((x) => x.folder === __state.current))
+    list.append(el("div", { class: "file", role: "option", "aria-selected": String(file === selected), "aria-label": file.name, "data-file": file.name, draggable: "true" }, el("span", {}, "📄 " + file.name)));
+  if (!list.children.length) list.append(el("p", { class: "muted" }, "This folder is empty."));
+  $("#rename").disabled = !selected;
+  const slot = $("#move-slot"); slot.innerHTML = "";
+  if (selected) {
+    slot.append(...makeSelect("move-to", "Move to", __state.folders.filter((f) => f !== __state.current), "", (v) => { selected.folder = v; log("move", { file: selected.name, to: v }); selected = null; render(); }));
+    slot.querySelector("label").style.margin = "0";
+  }
+}
+// Drag a file row onto a folder in the sidebar to move it. A plain click selects it.
+let drag = null;
+document.addEventListener("pointerdown", (e) => {
+  const row = e.target.closest(".file"); if (!row) return;
+  selected = __state.files.find((x) => x.name === row.dataset.file); drag = selected; render(); e.preventDefault();
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  for (const b of $$(".folder")) b.classList.toggle("over", !!hit && b === hit.closest(".folder"));
+});
+document.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const t = document.elementFromPoint(e.clientX, e.clientY); const f = t && t.closest(".folder");
+  if (f && f.dataset.folder !== drag.folder) { drag.folder = f.dataset.folder; log("move", { file: drag.name, to: drag.folder }); selected = null; }
+  drag = null; render();
+});
+function askName(kind, initial) { naming = kind; $("#namebox").classList.remove("hidden"); const i = $("#name-input"); i.value = initial; i.focus(); i.select(); }
+function hideName() { naming = null; $("#namebox").classList.add("hidden"); }
+function commitName() {
+  const v = $("#name-input").value.trim(); if (!v) return;
+  if (naming === "folder") { if (!__state.folders.includes(v)) __state.folders.push(v); log("mkdir", v); }
+  if (naming === "rename" && selected) { log("rename", { from: selected.name, to: v }); selected.name = v; }
+  hideName(); render();
+}
+$("#new-folder").addEventListener("click", () => askName("folder", "New folder"));
+$("#rename").addEventListener("click", () => selected && askName("rename", selected.name));
+$("#name-ok").addEventListener("click", commitName);
+$("#name-input").addEventListener("keydown", (e) => { if (e.key === "Enter") commitName(); if (e.key === "Escape") hideName(); });
+$("#name-cancel").addEventListener("click", hideName);
+render();
+</script></body></html>

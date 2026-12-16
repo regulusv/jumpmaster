@@ -1,0 +1,9 @@
+{
+  "name": "@anydive/device",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@anydive/protocol": "workspace:*", "playwright-core": "1.66.0" }
+}

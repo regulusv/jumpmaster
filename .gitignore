@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.anydive/
+runs/
+*.log
+.DS_Store
+native/macos-helper/.build/
+native/macos-helper/.swiftpm/
+.env
+.env.*

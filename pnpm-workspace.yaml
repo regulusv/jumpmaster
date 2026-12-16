@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - apps/*
+minimumReleaseAgeExclude:
+  - '@google/genai@3.10.0'
+  - openai@7.75.0
+allowBuilds:
+  protobufjs: false

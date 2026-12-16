@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Contact form</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script></head>
+<body><header class="app"><h1>Contact us</h1></header>
+<main><form id="f" class="card" novalidate style="width:560px">
+  <label for="name">Full name</label><input type="text" id="name" name="name" autocomplete="off">
+  <label for="email">Email</label><input type="email" id="email" name="email" autocomplete="off">
+  <div id="email-error" class="error" role="alert"></div>
+  <label for="phone">Phone</label><input type="tel" id="phone" name="phone" autocomplete="off">
+  <div id="country-slot"></div>
+  <div class="row" style="margin-top:12px"><input type="checkbox" id="news"><label for="news" style="margin:0;font-weight:400">Subscribe to the newsletter</label></div>
+  <label for="msg">Message</label><textarea id="msg"></textarea>
+  <div class="row" style="margin-top:14px"><button type="submit" class="primary" id="submit">Submit</button><button type="reset" id="clear">Clear</button></div>
+</form>
+<div id="thanks" class="card hidden" style="width:560px;margin-top:12px"><h2>Thanks! We received your message.</h2></div>
+</main>
+<script>
+const p = params();
+__state = { submitted: null, attempts: 0, country: "" };
+const countries = ["Brazil", "Canada", "China", "France", "Germany", "India", "Japan", "Kenya", "Mexico", "Spain", "United Kingdom", "United States"];
+$("#country-slot").append(...makeSelect("country", "Country", countries, "", (v) => (__state.country = v)));
+if (p.variant === "fix") { $("#name").value = "Ken Sato"; $("#email").value = "ken@"; $("#msg").value = "Please call me back."; }
+$("#f").addEventListener("reset", () => { __state.country = ""; $("#country").textContent = "Choose…"; });
+$("#f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  __state.attempts++;
+  const email = $("#email").value.trim();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { $("#email-error").textContent = "Please enter a valid email address."; return; }
+  $("#email-error").textContent = "";
+  __state.submitted = { name: $("#name").value.trim(), email, phone: $("#phone").value.trim(), country: __state.country, newsletter: $("#news").checked, message: $("#msg").value.trim() };
+  log("submit", __state.submitted);
+  $("#f").classList.add("hidden"); $("#thanks").classList.remove("hidden");
+});
+</script></body></html>

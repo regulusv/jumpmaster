@@ -1,0 +1,115 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parse as parseToml } from "smol-toml";
+import { z } from "zod";
+
+/**
+ * User configuration: one TOML file, shared by the CLI and (later) the settings UI.
+ * Default location: ~/.anydive/config.toml (override with ANYDIVE_CONFIG or --config).
+ */
+
+const ModelRef = z.string().regex(/^[a-z0-9][a-z0-9._-]*:.+$/, 'expected "provider:model"');
+
+export const ConfigSchema = z.object({
+  pilot: z
+    .object({
+      model: ModelRef.default("anthropic:claude-opus-5-5"),
+      fallback: z.array(ModelRef).default([]),
+      mode: z.enum(["auto", "native", "vision", "text"]).default("auto"),
+      reasoning: z.enum(["fast", "default", "thorough"]).default("default"),
+      system_prompt: z.string().optional(),
+    })
+    .prefault({}),
+  judge: z.object({ model: ModelRef.optional() }).prefault({}),
+  session: z
+    .object({
+      mode: z.enum(["auto", "step", "guide"]).default("auto"),
+      max_steps: z.number().int().positive().default(60),
+      max_turns: z.number().int().positive().default(40),
+      timeout_s: z.number().positive().default(600),
+      max_cost_usd: z.number().positive().optional(),
+      confirm_countdown_s: z.number().min(0).default(5),
+      auto_resume_s: z.number().min(0).optional(),
+    })
+    .prefault({}),
+  policy: z
+    .object({
+      blocked_apps: z.array(z.string()).optional(),
+      extra_blocked_apps: z.array(z.string()).default([]),
+      extra_risky_words: z.array(z.string()).default([]),
+      scope_apps: z.array(z.string()).default([]),
+    })
+    .prefault({}),
+  device: z
+    .object({
+      kind: z.enum(["macos", "browser", "fake"]).optional(),
+      helper_path: z.string().optional(),
+      browser_start_url: z.string().optional(),
+      chrome_path: z.string().optional(),
+    })
+    .prefault({}),
+  /** Provider endpoint overrides, keyed by provider id: [providers.deepseek] base_url = "...". */
+  providers: z
+    .record(z.string(), z.object({ base_url: z.string().url().optional(), api_key_env: z.string().optional() }))
+    .default({}),
+  /** Extra or overridden capability entries, keyed by "provider:model". Validated by the registry. */
+  models: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
+  log: z.object({ dir: z.string().optional(), enabled: z.boolean().default(true) }).prefault({}),
+});
+export type Config = z.infer<typeof ConfigSchema>;
+
+export function defaultConfigPath(): string {
+  return process.env.ANYDIVE_CONFIG ?? join(homedir(), ".anydive", "config.toml");
+}
+
+export function anydiveHome(): string {
+  return process.env.ANYDIVE_HOME ?? join(homedir(), ".anydive");
+}
+
+export async function loadConfig(path = defaultConfigPath()): Promise<{ config: Config; path: string; exists: boolean }> {
+  if (!existsSync(path)) return { config: ConfigSchema.parse({}), path, exists: false };
+  const raw = parseToml(await readFile(path, "utf8"));
+  const parsed = ConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`invalid config ${path}:\n${issues}`);
+  }
+  return { config: parsed.data, path, exists: true };
+}
+
+export function parseConfig(toml: string): Config {
+  return ConfigSchema.parse(parseToml(toml));
+}
+
+export const EXAMPLE_CONFIG = `# AnyDive configuration. Keys are read from the environment (or the macOS Keychain), never from this file.
+
+[pilot]
+model = "anthropic:claude-opus-5-5"      # provider:model
+fallback = ["gemini:gemini-3.8-flash"]  # tried on rate limits, timeouts and refusals
+mode = "auto"                            # auto | native | vision | text
+reasoning = "default"                    # fast | default | thorough
+
+[session]
+mode = "auto"              # auto | step | guide
+max_steps = 60
+timeout_s = 600
+max_cost_usd = 1.0
+confirm_countdown_s = 5
+
+[policy]
+extra_blocked_apps = []
+extra_risky_words = []
+
+[device]
+# kind = "macos"           # macos | browser | fake (default: macos on a Mac, browser elsewhere)
+
+# Any OpenAI-compatible service: only config, no code.
+# [models."myollama:qwen3-vl:8b"]
+# adapter = "openai-compatible"
+# base_url = "http://localhost:11434/v1"
+# input_modalities = ["text", "image"]
+# action_interfaces = ["function-calling"]
+# coordinate_space = "image-pixels"
+`;

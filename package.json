@@ -1,0 +1,22 @@
+{
+  "name": "anydive-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "AnyDive: an open-source, model-agnostic computer-use agent for macOS with a public cross-model leaderboard.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "anydive": "node apps/cli/bin/anydive.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "node scripts/check-boundaries.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

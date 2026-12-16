@@ -1,0 +1,53 @@
+import type { Action } from "./actions.ts";
+import type { DrivingMode } from "./capabilities.ts";
+import type { DeviceAction } from "./device.ts";
+import type { Usage } from "./pilot.ts";
+
+export const SESSION_STATES = [
+  "idle",
+  "listening",
+  "planning",
+  "executing",
+  "confirming",
+  "paused",
+  "done",
+  "estopped",
+] as const;
+export type SessionState = (typeof SESSION_STATES)[number];
+
+export type PolicyVerdict = "allow" | "confirm" | "deny";
+
+/**
+ * Session events. Written to the local JSONL log. Never contains image data.
+ */
+export type SessionEvent =
+  | { type: "session_start"; at: number; sessionId: string; task: string; pilot: string; mode: DrivingMode; device: string }
+  | { type: "mode_downgrade"; at: number; from: DrivingMode; to: DrivingMode; reason: string }
+  | { type: "state"; at: number; from: SessionState; to: SessionState; reason?: string }
+  | { type: "observation"; at: number; observationId: string; elements: number; frame?: { width: number; height: number } }
+  | { type: "model_turn_start"; at: number; turn: number }
+  | { type: "model_turn_end"; at: number; turn: number; latencyMs: number; firstActionMs?: number; reason: string }
+  | { type: "model_text"; at: number; text: string }
+  | { type: "action_proposed"; at: number; callId: string; seq: number; action: Action }
+  | { type: "action_resolved"; at: number; callId: string; seq: number; device?: DeviceAction; note?: string }
+  | { type: "policy"; at: number; callId: string; seq: number; verdict: PolicyVerdict; reasons: string[] }
+  | { type: "confirmation"; at: number; callId: string; seq: number; approved: boolean; by: string }
+  | { type: "action_result"; at: number; callId: string; seq: number; ok: boolean; message?: string; ms: number }
+  | { type: "usage"; at: number; usage: Usage; costUsd?: number }
+  | { type: "pilot_fallback"; at: number; from: string; to: string; reason: string }
+  | { type: "user_message"; at: number; text: string }
+  | { type: "refusal"; at: number; message: string }
+  | { type: "error"; at: number; message: string }
+  | { type: "session_end"; at: number; outcome: SessionOutcome };
+
+export interface SessionOutcome {
+  status: "success" | "failure" | "stopped" | "estopped" | "step_limit" | "timeout" | "cost_limit" | "error" | "refused";
+  summary: string;
+  steps: number;
+  turns: number;
+  usage: Usage;
+  costUsd: number;
+  /** Median model latency per turn, ms. */
+  medianTurnLatencyMs: number;
+  durationMs: number;
+}

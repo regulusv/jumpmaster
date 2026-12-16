@@ -1,0 +1,47 @@
+# Manual leaderboard round on the canvas tasks. macOS tasks need a real, permissioned Mac and
+# are run locally (`anydive bench run --mac`). Costs real money: check `anydive bench estimate` first.
+name: bench
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "space-separated model refs, e.g. anthropic:claude-opus-5-5 gemini:gemini-3.8-flash"
+        required: true
+      runs:
+        description: "runs per task"
+        default: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          ARK_API_KEY: ${{ secrets.ARK_API_KEY }}
+          MODELS: ${{ inputs.models }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          args=""
+          for m in $MODELS; do args="$args -m $m"; done
+          pnpm anydive bench run $args --tasks canvas --runs "$RUNS" --out runs/ci
+          pnpm anydive bench report runs/ci --json runs/ci/leaderboard.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-runs
+          path: runs/ci

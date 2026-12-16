@@ -1,0 +1,397 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { Command, InvalidArgumentError } from "commander";
+import { anydiveHome, defaultConfigPath, EXAMPLE_CONFIG, JsonlLogger, loadConfig, Session, type Config } from "@anydive/core";
+import { serveDevice, findChrome } from "@anydive/device";
+import { chooseMode, supportedModes, type DrivingMode, type ReasoningLevel, type SessionEvent } from "@anydive/protocol";
+import {
+  ALL_TASKS,
+  buildLeaderboard,
+  estimateRound,
+  HARNESS_VERSION,
+  machineInfo,
+  parseRecords,
+  referenceModel,
+  renderMarkdown,
+  runBench,
+  selectTasks,
+  spliceReadme,
+  verifyReference,
+  type RunRecord,
+} from "@anydive/bench";
+import { observeOptionsFor } from "@anydive/providers";
+import {
+  apiKeyFor,
+  benchModelFor,
+  buildRegistry,
+  defaultDeviceKind,
+  demoDesktop,
+  helperPath,
+  MissingKeyError,
+  openDevice,
+  policyFrom,
+  REPO_ROOT,
+  slotFor,
+  type DeviceKind,
+} from "./assemble.ts";
+import { bold, dim, green, printEvent, red, ttyConfirmer, yellow } from "./tty.ts";
+
+const VERSION = HARNESS_VERSION;
+
+const choice = <T extends string>(values: readonly T[]) => (v: string): T => {
+  if (!values.includes(v as T)) throw new InvalidArgumentError(`expected one of: ${values.join(", ")}`);
+  return v as T;
+};
+const int = (v: string) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new InvalidArgumentError("expected a positive integer");
+  return n;
+};
+const collect = (v: string, prev: string[]) => [...prev, v];
+
+async function config(path?: string): Promise<Config> {
+  return (await loadConfig(path)).config;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  let code = 0;
+  const program = new Command()
+    .name("anydive")
+    .description("Let any model drive your computer. Every model has public, reproducible scores.")
+    .version(VERSION)
+    .option("-c, --config <path>", "config file", defaultConfigPath())
+    .showHelpAfterError();
+
+  // ---------------- run ----------------
+  program
+    .command("run")
+    .description("Give a model a task and let it drive")
+    .argument("<task...>", "what to do, in plain words")
+    .option("-m, --model <ref>", "model, e.g. anthropic:claude-opus-5-5 (default from config)")
+    .option("--fallback <ref>", "fallback model (repeatable)", collect, [])
+    .option("--mode <mode>", "auto | native | vision | text", choice(["auto", "native", "vision", "text"] as const))
+    .option("--reasoning <level>", "fast | default | thorough", choice(["fast", "default", "thorough"] as const))
+    .option("-d, --device <kind>", "macos | browser | fake", choice(["macos", "browser", "fake"] as const))
+    .option("--url <url>", "browser device: start page")
+    .option("--show", "browser device: show the window")
+    .option("--step", "confirm every action")
+    .option("--guide", "point and explain instead of acting")
+    .option("--max-steps <n>", "stop after this many actions", int)
+    .option("-y, --yes", "approve every confirmation (careful)")
+    .option("-v, --verbose", "print timings")
+    .action(async (words: string[], o) => {
+      code = await runCommand(words.join(" "), o, program.opts().config);
+    });
+
+  // ---------------- models ----------------
+  program
+    .command("models")
+    .description("List known models, their driving modes and whether a key is set")
+    .option("--json", "machine-readable output")
+    .action(async (o: { json?: boolean }) => {
+      const reg = buildRegistry(await config(program.opts().config));
+      const rows = await Promise.all(
+        reg.list().map(async (m) => ({
+          ref: m.ref,
+          name: m.displayName ?? m.model,
+          modes: supportedModes(m).filter((x) => x !== "realtime"),
+          status: m.status,
+          key: m.apiKeyEnv ? ((await apiKeyFor(m)) ? "set" : `missing ${m.apiKeyEnv}`) : "not needed",
+          price: m.pricing ? `$${m.pricing.inputPerMTok}/$${m.pricing.outputPerMTok} per MTok` : "",
+        })),
+      );
+      if (o.json) return void console.log(JSON.stringify(rows, null, 2));
+      for (const r of rows)
+        console.log(`${bold(r.ref.padEnd(38))} ${r.modes.join(",").padEnd(20)} ${(r.status === "verified" ? green : yellow)(r.status.padEnd(10))} ${r.key.startsWith("missing") ? dim(r.key) : r.key}  ${dim(r.price)}`);
+      console.log(dim("\nunverified = adapter not yet checked against the vendor's live API; names and prices may be wrong."));
+    });
+
+  // ---------------- doctor ----------------
+  program
+    .command("doctor")
+    .description("Check this machine: Node, browser, config, keys, macOS helper and permissions")
+    .action(async () => {
+      code = await doctor(program.opts().config);
+    });
+
+  // ---------------- config ----------------
+  program
+    .command("init")
+    .description("Write an example config file")
+    .option("--force", "overwrite an existing file")
+    .action(async (o: { force?: boolean }) => {
+      const path = resolve(program.opts().config);
+      if (existsSync(path) && !o.force) {
+        console.log(`${path} already exists (use --force to overwrite).`);
+        return;
+      }
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, EXAMPLE_CONFIG, { mode: 0o600 });
+      console.log(`Wrote ${path}`);
+    });
+
+  // ---------------- bench ----------------
+  const bench = program.command("bench").description("Benchmark models on the public task set");
+  bench
+    .command("list")
+    .description("List the 30 scored tasks")
+    .action(() => {
+      for (const t of ALL_TASKS) console.log(`${bold(t.id)} ${t.slug.padEnd(22)} ${dim(t.surface.padEnd(7))} ${t.instruction}`);
+    });
+  bench
+    .command("verify")
+    .description("Run each canvas task's reference solution (no model, no key): proves tasks and judges work")
+    .argument("[tasks...]", "task ids, slugs or categories")
+    .action(async (filter: string[]) => {
+      const tasks = selectTasks(filter).filter((t) => t.surface === "canvas");
+      let bad = 0;
+      for (const t of tasks) {
+        const { result } = await verifyReference(t);
+        console.log(`${result.pass ? green("✓") : red("✗")} ${t.id} ${t.slug} ${result.pass ? "" : red(result.reason)}`);
+        if (!result.pass) bad++;
+      }
+      code = bad ? 1 : 0;
+    });
+  bench
+    .command("estimate")
+    .description("Estimate what a leaderboard round costs, before running it")
+    .option("-m, --model <ref>", "model (repeatable)", collect, [])
+    .option("--runs <n>", "runs per task", int, 3)
+    .option("--tasks <list>", "comma-separated task filter")
+    .action(async (o: { model: string[]; runs: number; tasks?: string }) => {
+      const reg = buildRegistry(await config(program.opts().config));
+      const tasks = selectTasks(o.tasks?.split(",") ?? []);
+      const models = o.model.length ? o.model.map((r) => reg.resolve(r)) : reg.list().filter((m) => m.pricing);
+      let total = 0;
+      for (const m of models) {
+        const e = estimateRound(m, tasks, o.runs);
+        total += e.roundUsd;
+        console.log(`${m.ref.padEnd(40)} ${e.priced ? `$${e.roundUsd.toFixed(2)}`.padStart(9) : "      n/a"}  ${dim(`${e.runs} runs, ~$${e.perRunUsd.toFixed(3)}/run${e.note ? `; ${e.note}` : ""}`)}`);
+      }
+      console.log(bold(`total ≈ $${total.toFixed(2)}`) + dim("  (rough: 12 turns per task, history cached; real costs are in the run records)"));
+    });
+  bench
+    .command("run")
+    .description("Run models on tasks; writes run records you can publish")
+    .requiredOption("-m, --model <ref>", "model (repeatable); add @mode to pick a mode, e.g. qwen:qwen3-vl-plus@vision. mock:reference replays the reference solutions (no key)", collect, [])
+    .option("--tasks <list>", "comma-separated task ids, slugs, categories, or canvas/macos")
+    .option("--runs <n>", "runs per task", int, 3)
+    .option("--reasoning <level>", "fast | default | thorough", choice(["fast", "default", "thorough"] as const), "default")
+    .option("--out <dir>", "output folder", join("runs", new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")))
+    .option("--mac", "also run the macOS tasks (needs the helper and permissions)")
+    .option("--show", "show the browser window")
+    .action(async (o: { model: string[]; tasks?: string; runs: number; reasoning: ReasoningLevel; out: string; mac?: boolean; show?: boolean }) => {
+      code = await benchRun(o, program.opts().config);
+    });
+  bench
+    .command("report")
+    .description("Build the leaderboard from run folders")
+    .argument("<dirs...>", "folders containing records.jsonl")
+    .option("--json <file>", "write leaderboard JSON here")
+    .option("--readme <file>", "update the table between the leaderboard markers in this README")
+    .option("--lang <lang>", "en | zh", choice(["en", "zh"] as const), "en")
+    .action(async (dirs: string[], o: { json?: string; readme?: string; lang: "en" | "zh" }) => {
+      const records: RunRecord[] = [];
+      for (const d of dirs) records.push(...parseRecords(await readFile(join(d, "records.jsonl"), "utf8")));
+      const reg = buildRegistry(await config(program.opts().config));
+      const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])));
+      const md = renderMarkdown(board, o.lang);
+      if (o.json) await writeFile(o.json, JSON.stringify(board, null, 2) + "\n");
+      if (o.readme) await writeFile(o.readme, spliceReadme(await readFile(o.readme, "utf8"), md));
+      console.log(md);
+    });
+
+  // ---------------- device ----------------
+  const device = program.command("device").description("Device hosts (for development)");
+  device
+    .command("serve-fake")
+    .description("Serve the demo fake device over stdio JSON-RPC (device protocol 1.0)")
+    .action(async () => {
+      await serveDevice(demoDesktop(), process.stdin, process.stdout);
+    });
+
+  try {
+    await program.parseAsync(argv);
+  } catch (err) {
+    console.error(red(err instanceof MissingKeyError ? err.message : `error: ${(err as Error).message}`));
+    return 1;
+  }
+  return code;
+}
+
+interface RunOpts {
+  model?: string;
+  fallback: string[];
+  mode?: DrivingMode | "auto";
+  reasoning?: ReasoningLevel;
+  device?: DeviceKind;
+  url?: string;
+  show?: boolean;
+  step?: boolean;
+  guide?: boolean;
+  maxSteps?: number;
+  yes?: boolean;
+  verbose?: boolean;
+}
+
+async function runCommand(task: string, o: RunOpts, configPath: string): Promise<number> {
+  const cfg = await config(configPath);
+  const reg = buildRegistry(cfg);
+  const primary = reg.resolve(o.model ?? cfg.pilot.model);
+  const fallbacks = (o.fallback.length ? o.fallback : cfg.pilot.fallback).map((r) => reg.resolve(r));
+  const kind = o.device ?? defaultDeviceKind(cfg);
+  const dev = await openDevice(cfg, { kind, url: o.url, show: o.show, onStderr: (l) => o.verbose && console.error(dim(`[helper] ${l}`)) });
+  const logger = cfg.log.enabled ? new JsonlLogger(cfg.log.dir ?? join(anydiveHome(), "logs"), `${Date.now()}`) : undefined;
+  try {
+    const hello = await dev.hello();
+    const d = hello.displays[0]!;
+    const environment = `${hello.platform}, ${d.bounds.width}x${d.bounds.height} screen`;
+    const choiceMade = chooseMode(primary, o.mode ?? cfg.pilot.mode, { deviceHasAx: hello.capabilities.accessibilityTree });
+    if (choiceMade.downgradedFrom) console.log(yellow(`↓ ${primary.ref}: ${choiceMade.downgradedFrom} → ${choiceMade.mode} (${choiceMade.reason})`));
+    const mode = choiceMade.mode;
+    const reasoning = o.reasoning ?? cfg.pilot.reasoning;
+    const slotOpts = { mode, reasoning, environment, systemPrompt: cfg.pilot.system_prompt };
+    const slots = [await slotFor(primary, slotOpts)];
+    for (const f of fallbacks) {
+      if (!supportedModes(f).includes(mode)) {
+        console.log(yellow(`skipping fallback ${f.ref}: it cannot drive in ${mode} mode`));
+        continue;
+      }
+      try {
+        slots.push(await slotFor(f, slotOpts));
+      } catch (err) {
+        console.log(yellow(`skipping fallback ${f.ref}: ${(err as Error).message}`));
+      }
+    }
+    const s = cfg.session;
+    const session = new Session({
+      device: dev,
+      pilots: slots,
+      drivingMode: mode,
+      sessionMode: o.guide ? "guide" : o.step ? "step" : s.mode,
+      policy: policyFrom(cfg),
+      confirmer: ttyConfirmer({ yes: o.yes }),
+      observe: observeOptionsFor(primary, mode),
+      maxSteps: o.maxSteps ?? s.max_steps,
+      maxTurns: s.max_turns,
+      timeoutMs: s.timeout_s * 1000,
+      maxCostUsd: s.max_cost_usd,
+      confirmCountdownMs: s.confirm_countdown_s * 1000,
+      autoResumeAfterMs: s.auto_resume_s === undefined ? undefined : s.auto_resume_s * 1000,
+      onEvent: (e: SessionEvent) => {
+        logger?.write(e);
+        printEvent(e, o.verbose);
+      },
+    });
+    let interrupts = 0;
+    const onSigint = () => {
+      if (++interrupts > 1) process.exit(130);
+      console.log(yellow("\nstopping… (Ctrl+C again to quit now)"));
+      session.stop();
+    };
+    process.on("SIGINT", onSigint);
+    const outcome = await session.run(task);
+    process.off("SIGINT", onSigint);
+    const ok = outcome.status === "success";
+    console.log(
+      `${ok ? green("✓") : red("✗")} ${outcome.status}: ${outcome.summary}\n` +
+        dim(`${outcome.steps} actions · ${outcome.turns} turns · ${(outcome.durationMs / 1000).toFixed(1)}s · $${outcome.costUsd.toFixed(3)}${logger ? ` · log ${logger.path}` : ""}`),
+    );
+    return ok ? 0 : 1;
+  } finally {
+    await logger?.close();
+    await dev.close().catch(() => {});
+  }
+}
+
+async function benchRun(
+  o: { model: string[]; tasks?: string; runs: number; reasoning: ReasoningLevel; out: string; mac?: boolean; show?: boolean },
+  configPath: string,
+): Promise<number> {
+  const cfg = await config(configPath);
+  const reg = buildRegistry(cfg);
+  const models = [];
+  for (const spec of o.model) {
+    const [ref, mode] = spec.split("@") as [string, DrivingMode | undefined];
+    if (ref === "mock:reference") {
+      models.push(referenceModel());
+      continue;
+    }
+    models.push(await benchModelFor(reg.resolve(ref), mode ?? "auto", o.reasoning));
+  }
+  const tasks = selectTasks(o.tasks?.split(",") ?? []);
+  if (!o.mac && tasks.some((t) => t.surface === "macos")) console.log(dim("macOS tasks skipped (add --mac on a Mac with the helper built)."));
+  if (o.mac && process.platform !== "darwin") throw new Error("--mac needs a Mac");
+  const bin = o.mac ? helperPath(cfg) : undefined;
+  if (o.mac && !bin) throw new Error("anydive-helper not found; build native/macos-helper first");
+  await mkdir(o.out, { recursive: true });
+  const n = models.length * tasks.filter((t) => o.mac || t.surface === "canvas").length * o.runs;
+  console.log(`${n} runs → ${o.out}`);
+  const ac = new AbortController();
+  process.on("SIGINT", () => ac.abort());
+  const records = await runBench(
+    { models, tasks, runs: o.runs },
+    {
+      outDir: o.out,
+      headless: !o.show,
+      signal: ac.signal,
+      macDevice: bin ? () => openDevice(cfg, { kind: "macos" }) : undefined,
+      onRecord: (r) => console.log(`${r.pass ? green("✓") : red("✗")} ${r.model} ${r.task} #${r.run} ${dim(`${r.status} · ${r.steps} steps · $${r.costUsd.toFixed(3)}`)} ${r.pass ? "" : dim(r.reason)}`),
+    },
+  );
+  const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])));
+  await writeFile(join(o.out, "leaderboard.json"), JSON.stringify(board, null, 2) + "\n");
+  console.log("\n" + renderMarkdown(board));
+  return 0;
+}
+
+async function doctor(configPath: string): Promise<number> {
+  let problems = 0;
+  const ok = (m: string) => console.log(`${green("✓")} ${m}`);
+  const warn = (m: string) => console.log(`${yellow("!")} ${m}`);
+  const bad = (m: string) => (problems++, console.log(`${red("✗")} ${m}`));
+  const mi = machineInfo();
+  ok(`AnyDive ${VERSION} · Node ${mi.node} · ${mi.os} ${mi.arch}`);
+  const [maj, min] = process.versions.node.split(".").map(Number) as [number, number];
+  if (maj < 22 || (maj === 22 && min < 18)) bad("Node 22.18+ is required");
+  let cfg: Config | undefined;
+  try {
+    const loaded = await loadConfig(configPath);
+    cfg = loaded.config;
+    loaded.exists ? ok(`config ${loaded.path}`) : warn(`no config at ${loaded.path} (defaults in use; \`anydive init\` writes one)`);
+  } catch (err) {
+    bad(`config: ${(err as Error).message}`);
+  }
+  cfg ??= (await loadConfig(join(REPO_ROOT, "does-not-exist.toml"))).config;
+  const chrome = cfg.device.chrome_path ?? findChrome();
+  chrome ? ok(`browser device: ${chrome}`) : warn("no Chrome/Chromium found: the browser device and canvas benchmark need one (set ANYDIVE_CHROME)");
+  const reg = buildRegistry(cfg);
+  try {
+    const m = reg.resolve(cfg.pilot.model);
+    (await apiKeyFor(m)) || !m.apiKeyEnv ? ok(`pilot ${m.ref}: key found`) : bad(`pilot ${m.ref}: ${m.apiKeyEnv} is not set`);
+    if (m.status !== "verified") warn(`pilot ${m.ref} adapter is ${m.status}`);
+  } catch (err) {
+    bad(`pilot: ${(err as Error).message}`);
+  }
+  if (process.platform === "darwin") {
+    const bin = helperPath(cfg);
+    if (!bin) bad("macOS helper not built (cd native/macos-helper && swift build -c release)");
+    else {
+      ok(`macOS helper ${bin}`);
+      try {
+        const dev = await openDevice(cfg, { kind: "macos" });
+        const h = await dev.hello();
+        const p = h.permissions;
+        p?.screenRecording ? ok("Screen Recording permission") : bad("Screen Recording permission missing (System Settings → Privacy & Security)");
+        p?.accessibility ? ok("Accessibility permission") : bad("Accessibility permission missing (System Settings → Privacy & Security)");
+        p?.inputMonitoring ? ok("Input Monitoring permission (human-input pause, double-Esc stop)") : warn("Input Monitoring permission missing: pause-on-touch and double-Esc stop are off");
+        await dev.close();
+      } catch (err) {
+        bad(`macOS helper failed: ${(err as Error).message}`);
+      }
+    }
+  } else warn("not a Mac: only the browser and fake devices are available here");
+  console.log(problems ? red(`${problems} problem(s)`) : green("all good"));
+  return problems ? 1 : 0;
+}

@@ -1,0 +1,28 @@
+/* AnyDive practice canvas. Plain, legible, deterministic: no animations, no web fonts. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 15px/1.4 -apple-system, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif; color: #1d1d1f; background: #f5f5f7; }
+header.app { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; background: #fff; border-bottom: 1px solid #d2d2d7; }
+header.app h1 { font-size: 17px; margin: 0; }
+main { padding: 16px; }
+button, .btn { font: inherit; padding: 6px 14px; border: 1px solid #b0b0b8; border-radius: 6px; background: #fff; cursor: pointer; }
+button.primary { background: #0a66d8; color: #fff; border-color: #0a66d8; }
+button.danger { color: #c4001a; border-color: #c4001a; }
+button:disabled { opacity: .5; cursor: default; }
+input[type=text], input[type=email], input[type=tel], input[type=search], input[type=number], input[type=password], textarea {
+  font: inherit; padding: 6px 8px; border: 1px solid #b0b0b8; border-radius: 6px; background: #fff; width: 280px; }
+textarea { height: 90px; }
+label { display: block; margin: 10px 0 4px; font-weight: 600; }
+.row { display: flex; gap: 12px; align-items: center; }
+.card { background: #fff; border: 1px solid #d2d2d7; border-radius: 10px; padding: 16px; }
+.error { color: #c4001a; font-size: 13px; }
+.muted { color: #6e6e73; }
+.select { position: relative; display: inline-block; }
+.select > button { min-width: 200px; text-align: left; }
+.select ul { position: absolute; z-index: 10; margin: 2px 0 0; padding: 4px 0; list-style: none; background: #fff; border: 1px solid #b0b0b8; border-radius: 6px; min-width: 200px; max-height: 260px; overflow: auto; }
+.select li { padding: 5px 12px; cursor: pointer; }
+.select li:hover, .select li[aria-selected=true] { background: #e8f0fe; }
+.hidden { display: none !important; }
+table { border-collapse: collapse; background: #fff; }
+th, td { border: 1px solid #d2d2d7; padding: 6px 10px; text-align: left; }
+.toast { position: fixed; right: 16px; bottom: 16px; background: #1d1d1f; color: #fff; padding: 10px 14px; border-radius: 8px; }

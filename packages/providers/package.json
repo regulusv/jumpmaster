@@ -1,0 +1,19 @@
+{
+  "name": "@anydive/providers",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@anydive/protocol": "workspace:*",
+    "@anthropic-ai/sdk": "1.21.0",
+    "openai": "7.75.0",
+    "@google/genai": "3.10.0"
+  },
+  "devDependencies": {
+    "@anydive/device": "workspace:*"
+  }
+}

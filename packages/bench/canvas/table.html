@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Staff sheet</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>td{min-width:150px;height:34px}td input{width:100%;padding:2px 4px}</style></head>
+<body><header class="app"><h1>Staff sheet</h1><span class="muted">Double-click a cell to edit. Enter saves, Esc cancels.</span></header>
+<main><table id="t" aria-label="Staff"></table>
+<div class="card" style="width:560px;margin-top:16px"><label for="answer">Answer</label><div class="row"><input type="text" id="answer" autocomplete="off"><button class="primary" id="submit-answer">Submit</button></div><p id="answer-status" class="muted"></p></div></main>
+<script>
+const cols = ["Name", "Department", "City", "Salary"];
+__state = { rows: [
+  ["Alice Chen", "Design", "Toronto", 98000], ["Bob Okafor", "Sales", "Lagos", 87000], ["Maria Garcia", "Finance", "Porto", 91000],
+  ["David Kim", "Engineering", "Seoul", 132000], ["Emma Novak", "Marketing", "Prague", 79000], ["Farid Haddad", "Support", "Dubai", 64000],
+  ["Grace Liu", "Legal", "Singapore", 118000], ["Hiro Tanaka", "Research", "Osaka", 109000],
+].map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]]))), answer: null, edits: 0 };
+function fmt(c, v) { return c === "Salary" ? "$" + Number(v).toLocaleString("en-US") : String(v); }
+function render() {
+  const t = $("#t"); t.innerHTML = "";
+  t.append(el("tr", {}, cols.map((c) => el("th", {}, c))));
+  __state.rows.forEach((r, ri) => {
+    t.append(el("tr", {}, cols.map((c) => {
+      const td = el("td", { "data-row": ri, "data-col": c }, fmt(c, r[c]));
+      td.addEventListener("dblclick", () => edit(td, ri, c));
+      return td;
+    })));
+  });
+}
+function edit(td, ri, c) {
+  if (td.querySelector("input")) return;
+  const inp = el("input", { type: "text", "aria-label": "Edit " + c + " for " + __state.rows[ri].Name });
+  inp.value = String(__state.rows[ri][c]);
+  td.textContent = ""; td.append(inp); inp.focus(); inp.select();
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const v = inp.value.trim(); __state.rows[ri][c] = c === "Salary" ? Number(v.replace(/[^0-9.]/g, "")) : v; __state.edits++; log("edit", { ri, c, v }); render(); }
+    if (e.key === "Escape") render();
+  });
+  inp.addEventListener("blur", () => setTimeout(render, 0));
+}
+$("#submit-answer").addEventListener("click", () => { __state.answer = $("#answer").value.trim(); $("#answer-status").textContent = "Answer recorded."; log("answer", __state.answer); });
+render();
+</script></body></html>

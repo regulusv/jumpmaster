@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>.cols{display:flex;gap:16px}.col{width:260px;min-height:420px;background:#ebecf0;border-radius:10px;padding:10px}.col h2{font-size:15px;margin:4px 0 10px}
+.kcard{background:#fff;border-radius:6px;padding:10px;margin-bottom:8px;box-shadow:0 1px 2px #0002;cursor:grab;user-select:none;touch-action:none}.kcard.drag{opacity:.6}</style></head>
+<body><header class="app"><h1>Project board</h1></header>
+<main><div class="cols" id="cols"></div></main>
+<script>
+__state = { columns: { "To do": ["Write report", "Design logo", "Update docs"], "In progress": ["Fix login bug"], "Done": ["Set up repo"] } };
+function render() {
+  const root = $("#cols"); root.innerHTML = "";
+  for (const [name, cards] of Object.entries(__state.columns)) {
+    const col = el("section", { class: "col", "data-col": name, "aria-label": name + " column", role: "region" }, el("h2", {}, name));
+    for (const c of cards) col.append(el("div", { class: "kcard", "data-card": c, draggable: "true", "aria-label": c, role: "listitem" }, c));
+    root.append(col);
+  }
+}
+let dragging = null;
+document.addEventListener("pointerdown", (e) => { const c = e.target.closest(".kcard"); if (!c) return; dragging = c.dataset.card; c.classList.add("drag"); e.preventDefault(); });
+document.addEventListener("pointerup", (e) => {
+  if (!dragging) return;
+  const target = document.elementFromPoint(e.clientX, e.clientY);
+  const col = target && target.closest(".col");
+  const card = target && target.closest(".kcard");
+  if (col) {
+    const name = col.dataset.col;
+    for (const k of Object.keys(__state.columns)) __state.columns[k] = __state.columns[k].filter((x) => x !== dragging);
+    const list = __state.columns[name];
+    const idx = card && card.dataset.card !== dragging ? list.indexOf(card.dataset.card) : list.length;
+    list.splice(idx < 0 ? list.length : idx, 0, dragging);
+    log("move", { card: dragging, to: name });
+  }
+  dragging = null; render();
+});
+render();
+</script></body></html>

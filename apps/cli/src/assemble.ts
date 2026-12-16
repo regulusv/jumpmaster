@@ -1,0 +1,135 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defaultPolicyConfig, DEFAULT_BLOCKED_APPS, getSecret, PolicyEngine, type Config, type PilotSlot } from "@anydive/core";
+import { BrowserDevice, FakeDevice, findChrome, JsonRpcDevice } from "@anydive/device";
+import { chooseMode, type Device, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@anydive/protocol";
+import { ModelRegistry, observeOptionsFor, pilotSlot } from "@anydive/providers";
+import type { BenchModel } from "@anydive/bench";
+
+/** Wiring shared by `run` and `bench`: config -> registry -> keys -> slots, and device opening. */
+
+export const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+export function buildRegistry(config: Config): ModelRegistry {
+  const reg = new ModelRegistry();
+  for (const [ref, raw] of Object.entries(config.models)) reg.applyUserEntry(ref, raw);
+  for (const m of reg.list()) {
+    const p = config.providers[m.provider];
+    if (p?.base_url || p?.api_key_env)
+      reg.add({ ...m, baseUrl: p.base_url ?? m.baseUrl, apiKeyEnv: p.api_key_env ?? m.apiKeyEnv });
+  }
+  return reg;
+}
+
+export async function apiKeyFor(c: ModelCapabilities): Promise<string | undefined> {
+  return c.apiKeyEnv ? getSecret(c.apiKeyEnv) : undefined;
+}
+
+export class MissingKeyError extends Error {}
+
+export async function requireKey(c: ModelCapabilities): Promise<string | undefined> {
+  const key = await apiKeyFor(c);
+  if (c.apiKeyEnv && !key)
+    throw new MissingKeyError(
+      `${c.ref} needs ${c.apiKeyEnv}. Set it in your environment` +
+        (process.platform === "darwin" ? ` or run: security add-generic-password -s anydive -a ${c.apiKeyEnv} -w` : "") +
+        ".",
+    );
+  return key;
+}
+
+export interface SlotOptions {
+  mode: DrivingMode;
+  reasoning: ReasoningLevel;
+  environment: string;
+  systemPrompt?: string;
+  locale?: string;
+}
+
+export async function slotFor(c: ModelCapabilities, o: SlotOptions): Promise<PilotSlot> {
+  const apiKey = await requireKey(c);
+  return pilotSlot({ capabilities: c, mode: o.mode, reasoning: o.reasoning, apiKey, environment: o.environment, systemPrompt: o.systemPrompt, locale: o.locale });
+}
+
+/** A benchmark entry: one model in one mode. The key is checked up front so a round never half-runs. */
+export async function benchModelFor(c: ModelCapabilities, mode: DrivingMode | "auto", reasoning: ReasoningLevel): Promise<BenchModel> {
+  const chosen = chooseMode(c, mode, { deviceHasAx: true }).mode;
+  const apiKey = await requireKey(c);
+  return {
+    ref: c.ref,
+    mode: chosen,
+    observe: observeOptionsFor(c, chosen),
+    slot: (environment, _task) => pilotSlot({ capabilities: c, mode: chosen, reasoning, apiKey, environment }),
+  };
+}
+
+export function policyFrom(config: Config): PolicyEngine {
+  const p = config.policy;
+  return new PolicyEngine(
+    defaultPolicyConfig({
+      blockedApps: [...(p.blocked_apps ?? DEFAULT_BLOCKED_APPS), ...p.extra_blocked_apps],
+      riskyWords: p.extra_risky_words.length ? [...defaultPolicyConfig().riskyWords, ...p.extra_risky_words] : undefined,
+      scopeApps: p.scope_apps,
+    }),
+  );
+}
+
+export type DeviceKind = "macos" | "browser" | "fake";
+
+export function defaultDeviceKind(config: Config): DeviceKind {
+  return config.device.kind ?? (process.platform === "darwin" ? "macos" : "browser");
+}
+
+/** Where the Swift helper is: config, then the repo build, then PATH. */
+export function helperPath(config: Config): string | undefined {
+  if (config.device.helper_path) return config.device.helper_path;
+  const built = join(REPO_ROOT, "native", "macos-helper", ".build", "release", "anydive-helper");
+  if (existsSync(built)) return built;
+  for (const dir of (process.env.PATH ?? "").split(":")) if (dir && existsSync(join(dir, "anydive-helper"))) return join(dir, "anydive-helper");
+  return undefined;
+}
+
+export interface OpenDeviceOptions {
+  kind: DeviceKind;
+  url?: string;
+  show?: boolean;
+  onStderr?: (line: string) => void;
+}
+
+export async function openDevice(config: Config, o: OpenDeviceOptions): Promise<Device> {
+  switch (o.kind) {
+    case "fake":
+      return demoDesktop();
+    case "browser":
+      return BrowserDevice.launch({
+        executablePath: config.device.chrome_path ?? findChrome(),
+        headless: !o.show,
+        offline: false,
+        startUrl: o.url ?? config.device.browser_start_url ?? "about:blank",
+      });
+    case "macos": {
+      if (process.platform !== "darwin") throw new Error("the macOS device only runs on a Mac. Use --device browser or --device fake here.");
+      const bin = helperPath(config);
+      if (!bin) throw new Error("anydive-helper not found. Build it with `swift build -c release` in native/macos-helper, or set device.helper_path.");
+      // The helper enforces the blocklist itself (hidden from capture, no input), below the core.
+      const blocked = [...(config.policy.blocked_apps ?? DEFAULT_BLOCKED_APPS), ...config.policy.extra_blocked_apps];
+      return JsonRpcDevice.spawn(bin, ["--blocked-apps", blocked.join(",")], { onStderr: o.onStderr });
+    }
+  }
+}
+
+/** A tiny scripted desktop for trying the CLI without a Mac or a browser. */
+export function demoDesktop(): FakeDevice {
+  const notes: string[] = [];
+  return new FakeDevice({
+    focusedApp: "Notes",
+    elements: [
+      { id: "win", role: "window", label: "Notes", bounds: { x: 80, y: 60, width: 900, height: 600 } },
+      { id: "title", role: "textfield", label: "Title", bounds: { x: 100, y: 100, width: 500, height: 28 } },
+      { id: "body", role: "textarea", label: "Note body", bounds: { x: 100, y: 140, width: 860, height: 420 } },
+      { id: "save", role: "button", label: "Save note", bounds: { x: 860, y: 600, width: 100, height: 32 }, onClick: (ctx) => notes.push(String(ctx.get("title")?.value ?? "")) },
+      { id: "trash", role: "button", label: "Delete note", bounds: { x: 740, y: 600, width: 110, height: 32 } },
+    ],
+  });
+}

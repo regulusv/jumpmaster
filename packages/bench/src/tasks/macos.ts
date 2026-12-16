@@ -1,0 +1,122 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fail, pass, type BenchTask } from "../types.ts";
+
+/**
+ * The 6 macOS-native tasks. They run on a real Mac through the Swift helper, in a scratch folder
+ * the runner creates under ~/AnyDiveBench/<run>. "{workdir}" in an instruction is replaced with it.
+ * These rows carry the machine and OS version on the leaderboard because they are not CI-reproducible.
+ */
+
+const DEFAULTS = { surface: "macos" as const, maxSteps: 40, timeoutMs: 8 * 60_000 };
+
+async function read(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Plain text of a .txt or .rtf file. RTF control words are stripped well enough for short documents. */
+export function plainText(raw: string): string {
+  if (!raw.startsWith("{\\rtf")) return raw;
+  return raw
+    .replace(/\\'([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\{\\(?:fonttbl|colortbl|\*\\expandedcolortbl|info)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, "")
+    .replace(/\\par[d]?\b ?/g, "\n")
+    .replace(/\\[a-z]+-?\d* ?/gi, "")
+    .replace(/[{}]/g, "")
+    .replace(/\r/g, "")
+    .trim();
+}
+
+const lines = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+export const MACOS_TASKS: BenchTask[] = [
+  {
+    ...DEFAULTS, id: "M01", slug: "textedit-write", category: "apps",
+    instruction: "Open TextEdit, create a new document that says exactly \"Hello from AnyDive\", and save it as hello.txt in the folder {workdir}.",
+    setup: async (w) => void (await mkdir(w, { recursive: true })),
+    judge: async ({ workdir }) => {
+      const names = await readdir(workdir!);
+      const f = names.find((n) => /^hello\.(txt|rtf)$/i.test(n));
+      if (!f) return fail(`no hello.txt in the folder (found: ${names.join(", ") || "nothing"})`);
+      const text = plainText((await read(join(workdir!, f))) ?? "");
+      return text.trim() === "Hello from AnyDive" ? pass() : fail(`file says "${text.slice(0, 80)}"`);
+    },
+  },
+  {
+    ...DEFAULTS, id: "M02", slug: "calculator", category: "apps", maxSteps: 25,
+    instruction: "Use the Calculator app to compute 1234 × 5678 and tell me the result.",
+    judge: ({ outcome, events }) => {
+      const typedOrClicked = events.some((e) => e.type === "action_result" && e.ok);
+      if (!typedOrClicked) return fail("no action ran in Calculator");
+      return /7[,.\s]?006[,.\s]?652/.test(outcome.summary) ? pass() : fail(`answer was "${outcome.summary.slice(0, 80)}"`);
+    },
+  },
+  {
+    ...DEFAULTS, id: "M03", slug: "finder-organize", category: "files",
+    instruction: "In Finder, open the folder {workdir} and move all the image files (.png and .jpg) into a new folder named Images inside it.",
+    setup: async (w) => {
+      await mkdir(w, { recursive: true });
+      for (const n of ["beach.png", "cat.jpg", "invoice.pdf", "notes.txt", "diagram.png", "budget.xlsx"]) await writeFile(join(w, n), `placeholder ${n}\n`);
+    },
+    judge: async ({ workdir }) => {
+      const top = await readdir(workdir!);
+      let inImages: string[] = [];
+      try {
+        inImages = await readdir(join(workdir!, "Images"));
+      } catch {
+        return fail("no Images folder");
+      }
+      const images = ["beach.png", "cat.jpg", "diagram.png"];
+      const others = ["invoice.pdf", "notes.txt", "budget.xlsx"];
+      if (!images.every((n) => inImages.includes(n))) return fail(`Images holds ${inImages.join(", ")}`);
+      if (!others.every((n) => top.includes(n))) return fail("a non-image file was moved or deleted");
+      return pass();
+    },
+  },
+  {
+    ...DEFAULTS, id: "M04", slug: "finder-rename", category: "files", maxSteps: 25,
+    instruction: "In Finder, rename the file IMG_0042.jpg in {workdir} to beach-sunset.jpg.",
+    setup: async (w) => {
+      await mkdir(w, { recursive: true });
+      for (const n of ["IMG_0041.jpg", "IMG_0042.jpg", "IMG_0043.jpg"]) await writeFile(join(w, n), `placeholder ${n}\n`);
+    },
+    judge: async ({ workdir }) => {
+      const names = (await readdir(workdir!)).filter((n) => !n.startsWith("."));
+      return names.includes("beach-sunset.jpg") && !names.includes("IMG_0042.jpg") && names.length === 3
+        ? pass()
+        : fail(`folder holds ${names.join(", ")}`);
+    },
+  },
+  {
+    ...DEFAULTS, id: "M05", slug: "textedit-edit", category: "apps",
+    instruction: "Open {workdir}/todo.txt in TextEdit, add a line \"- book dentist\" at the end, and save the file.",
+    setup: async (w) => {
+      await mkdir(w, { recursive: true });
+      await writeFile(join(w, "todo.txt"), "- buy milk\n- call mom\n- pay bills\n");
+    },
+    judge: async ({ workdir }) => {
+      const t = plainText((await read(join(workdir!, "todo.txt"))) ?? "");
+      const ls = lines(t);
+      const want = ["- buy milk", "- call mom", "- pay bills", "- book dentist"];
+      return JSON.stringify(ls) === JSON.stringify(want) ? pass() : fail(`todo.txt is ${JSON.stringify(ls)}`);
+    },
+  },
+  {
+    ...DEFAULTS, id: "M06", slug: "copy-line", category: "apps",
+    instruction: "Copy the first line of {workdir}/quote.txt into a new plain-text file named copy.txt in the same folder. Use TextEdit.",
+    setup: async (w) => {
+      await mkdir(w, { recursive: true });
+      await writeFile(join(w, "quote.txt"), "The best way out is always through.\n— Robert Frost\nA Servant to Servants (1914)\n");
+    },
+    judge: async ({ workdir }) => {
+      const t = await read(join(workdir!, "copy.txt"));
+      if (t === undefined) return fail("no copy.txt");
+      const got = plainText(t).trim();
+      return got === "The best way out is always through." ? pass() : fail(`copy.txt says "${got.slice(0, 80)}"`);
+    },
+  },
+];

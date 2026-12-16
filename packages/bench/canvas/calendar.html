@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Calendar</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>.grid{display:grid;grid-template-columns:60px repeat(5,180px);background:#fff;border:1px solid #d2d2d7}.grid div{border-bottom:1px solid #eee;border-right:1px solid #eee;height:40px;padding:2px 4px;font-size:13px;position:relative}
+.head{font-weight:600;text-align:center}.ev{position:absolute;left:2px;right:2px;top:2px;background:#cfe1ff;border-left:3px solid #0a66d8;border-radius:4px;padding:2px 4px;z-index:2}
+dialog{border:1px solid #b0b0b8;border-radius:10px;padding:16px;width:380px;overflow:visible}dialog::backdrop{background:#0003}</style></head>
+<body><header class="app"><h1>Calendar</h1><span class="muted">Week of Dec 14</span><button class="primary" id="new">New event</button></header>
+<main><div class="grid" id="grid"></div></main>
+<dialog id="dlg" aria-label="New event"><h2 style="margin-top:0">New event</h2>
+  <label for="title">Title</label><input type="text" id="title" autocomplete="off">
+  <div id="day-slot"></div><div id="start-slot"></div><div id="dur-slot"></div>
+  <div class="row" style="margin-top:14px"><button class="primary" id="save">Save</button><button id="cancel">Cancel</button></div></dialog>
+<script>
+const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17];
+const times = hours.flatMap((h) => [h + ":00", h + ":30"]).slice(0, -1);
+const durs = { "30 minutes": 30, "1 hour": 60, "90 minutes": 90, "2 hours": 120 };
+__state = { events: [{ title: "Standup", day: "Monday", start: "9:00", minutes: 30 }, { title: "1:1 with Sam", day: "Tuesday", start: "11:00", minutes: 30 }, { title: "Lunch & learn", day: "Thursday", start: "12:00", minutes: 60 }] };
+let form = {};
+function slots() {
+  for (const [id, label, opts, key] of [["day", "Day", days, "day"], ["start", "Start time", times, "start"], ["duration", "Duration", Object.keys(durs), "duration"]]) {
+    const s = $("#" + (id === "duration" ? "dur" : id) + "-slot"); s.innerHTML = "";
+    s.append(...makeSelect(id, label, opts, form[key], (v) => (form[key] = v)));
+  }
+}
+function open(day, start) { form = { day: day || "", start: start || "", duration: "1 hour" }; $("#title").value = ""; slots(); $("#dlg").showModal(); $("#title").focus(); }
+$("#new").addEventListener("click", () => open());
+$("#cancel").addEventListener("click", () => $("#dlg").close());
+$("#save").addEventListener("click", () => {
+  const title = $("#title").value.trim();
+  if (!title || !form.day || !form.start) return toast("Fill in title, day and start time.");
+  __state.events.push({ title, day: form.day, start: form.start, minutes: durs[form.duration] || 60 });
+  log("create", __state.events.at(-1)); $("#dlg").close(); render();
+});
+function render() {
+  const g = $("#grid"); g.innerHTML = "";
+  g.append(el("div", { class: "head" }), ...days.map((d) => el("div", { class: "head" }, d)));
+  for (const h of hours) {
+    g.append(el("div", { class: "muted" }, h + ":00"));
+    for (const d of days) {
+      const cell = el("div", { "aria-label": d + " " + h + ":00", "data-ax-role": "cell", ondblclick: () => open(d, h + ":00") });
+      for (const ev of __state.events.filter((e) => e.day === d && parseInt(e.start) === h))
+        cell.append(el("div", { class: "ev", style: "height:" + Math.max(18, (ev.minutes / 60) * 40 - 6) + "px" + (ev.start.endsWith(":30") ? ";top:22px" : "") }, ev.title + " " + ev.start));
+      g.append(cell);
+    }
+  }
+}
+render();
+</script></body></html>

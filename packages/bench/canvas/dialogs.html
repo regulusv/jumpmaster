@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Notes</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>.layout{display:flex;gap:16px;align-items:flex-start}.notes{width:280px}.note{padding:10px;border-bottom:1px solid #eee;user-select:none}
+.menu{position:fixed;background:#fff;border:1px solid #b0b0b8;border-radius:8px;box-shadow:0 4px 16px #0003;padding:4px 0;min-width:160px;z-index:20}.menu button{display:block;width:100%;text-align:left;border:none;border-radius:0;background:none}.menu button:hover{background:#e8f0fe}
+.editor{width:600px;min-height:160px;padding:12px;border:1px solid #b0b0b8;border-radius:6px;background:#fff;font-size:16px}.hint{font-size:13px}</style></head>
+<body><header class="app"><h1>Notes</h1><span class="muted hint">Right-click a note for options.</span></header>
+<main><div class="layout"><section class="card notes" aria-label="Notes list" id="notes"></section>
+<section class="card"><h2 style="margin-top:0">Editor</h2><div class="editor" id="editor" contenteditable="true" aria-label="Editor">Please review the <span>important</span> changes before Friday. The rollout starts Monday.</div>
+<p class="muted hint">Formatting: ⌘B / Ctrl+B bold, ⌘I / Ctrl+I italic.</p></section></div></main>
+<script>
+__state = { notes: ["Meeting notes", "Grocery list", "Book ideas"], html: "", bold: [], text: "" };
+let menu = null;
+function closeMenu() { if (menu) { menu.parentNode.removeChild(menu); menu = null; } }
+function render() {
+  const box = $("#notes"); box.innerHTML = "";
+  for (const n of __state.notes) {
+    const d = el("div", { class: "note", role: "listitem", "aria-label": n }, n);
+    d.addEventListener("contextmenu", (e) => { e.preventDefault(); openMenu(n, e.clientX, e.clientY); });
+    box.append(d);
+  }
+}
+function openMenu(n, x, y) {
+  closeMenu();
+  const act = (label, fn) => el("button", { role: "menuitem", onclick: () => { fn(); closeMenu(); render(); } }, label);
+  menu = el("div", { class: "menu", role: "menu", "aria-label": "Note options", style: "left:" + x + "px;top:" + y + "px" },
+    act("Duplicate", () => { __state.notes.splice(__state.notes.indexOf(n) + 1, 0, n + " (copy)"); log("duplicate", n); }),
+    act("Pin to top", () => { __state.notes = [n, ...__state.notes.filter((x) => x !== n)]; log("pin", n); }),
+    act("Delete", () => { __state.notes = __state.notes.filter((x) => x !== n); log("delete", n); }));
+  document.body.append(menu);
+}
+document.addEventListener("pointerdown", (e) => { if (menu && !menu.contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+const ed = $("#editor");
+function sync() {
+  __state.html = ed.innerHTML;
+  const bold = $$("b, strong", ed).map((b) => b.textContent.trim());
+  for (const s of $$("span", ed)) if (/bold|[6-9]00/.test(s.style.fontWeight)) bold.push(s.textContent.trim());
+  __state.bold = bold.filter(Boolean);
+  __state.text = ed.textContent.replace(/\s+/g, " ").trim();
+}
+new MutationObserver(sync).observe(ed, { subtree: true, childList: true, characterData: true, attributes: true });
+sync(); render();
+</script></body></html>

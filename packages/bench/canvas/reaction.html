@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Reaction test</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>#target{position:absolute;width:120px;height:48px}</style></head>
+<body><header class="app"><h1>Reaction test</h1><span class="muted">When the button appears, click it.</span></header>
+<main id="stage" style="position:relative;height:640px"></main>
+<script>
+// Not one of the 30 scored tasks: measures end-to-end latency from "button visible" to "click received".
+const p = params();
+__state = { rounds: [], total: Number(p.rounds || 3), done: false };
+let shownAt = 0, seed = Number(p.seed || 7);
+function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+function next() {
+  if (__state.rounds.length >= __state.total) { __state.done = true; $("#stage").append(el("h2", {}, "Done")); return; }
+  setTimeout(() => {
+    const b = el("button", { id: "target", class: "primary", style: "left:" + Math.round(40 + rnd() * 1000) + "px;top:" + Math.round(20 + rnd() * 540) + "px" }, "Click me");
+    b.addEventListener("click", () => { __state.rounds.push(Date.now() - shownAt); log("hit", __state.rounds.at(-1)); b.parentNode.removeChild(b); next(); });
+    $("#stage").append(b);
+    requestAnimationFrame(() => (shownAt = Date.now()));
+  }, 500 + rnd() * 1000);
+}
+next();
+</script></body></html>

@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Settings</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<style>.layout{display:flex;gap:16px}.tabs{display:flex;flex-direction:column;width:180px;gap:4px}.tabs button{text-align:left;border:none;background:none}.tabs button[aria-selected=true]{background:#e8f0fe;font-weight:600}
+.pane{width:560px}.setting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #eee}
+.switch{width:44px;height:24px;border-radius:12px;border:none;background:#c7c7cc;position:relative;padding:0}.switch[aria-checked=true]{background:#30a14e}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:9px;background:#fff}.switch[aria-checked=true]::after{left:23px}
+input[type=range]{width:260px}</style></head>
+<body><header class="app"><h1>Settings</h1><span class="muted" id="saved"></span></header>
+<main><div class="layout"><nav class="tabs" role="tablist" aria-label="Settings sections" id="tabs"></nav><section class="card pane" id="pane" role="tabpanel"></section></div></main>
+<script>
+__state = { tab: "General", toggles: { "Email notifications": true, "Push notifications": true, "Weekly digest": false, "Share usage data": true, "Personalized ads": false, "Launch at login": false }, volume: 70, theme: "System", language: "English" };
+const sections = {
+  General: ["Launch at login", "volume", "language"],
+  Notifications: ["Email notifications", "Push notifications", "Weekly digest"],
+  Privacy: ["Share usage data", "Personalized ads"],
+  Appearance: ["theme"],
+};
+function saved() { $("#saved").textContent = "All changes saved"; }
+function renderTabs() {
+  const nav = $("#tabs"); nav.innerHTML = "";
+  for (const name of Object.keys(sections)) nav.append(el("button", { role: "tab", "aria-selected": String(name === __state.tab), onclick: () => { __state.tab = name; log("tab", name); render(); } }, name));
+}
+function render() {
+  renderTabs();
+  const pane = $("#pane"); pane.innerHTML = ""; pane.append(el("h2", {}, __state.tab));
+  for (const key of sections[__state.tab]) {
+    if (key in __state.toggles) {
+      const on = __state.toggles[key];
+      pane.append(el("div", { class: "setting" }, el("span", {}, key),
+        el("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": key, onclick: () => { __state.toggles[key] = !__state.toggles[key]; log("toggle", { key, on: __state.toggles[key] }); saved(); render(); } })));
+    } else if (key === "volume") {
+      const r = el("input", { type: "range", min: "0", max: "100", step: "1", id: "volume", "aria-label": "Alert volume" });
+      r.value = String(__state.volume);
+      const out = el("output", { id: "volume-value", for: "volume" }, String(__state.volume));
+      r.addEventListener("input", () => { __state.volume = Number(r.value); out.textContent = r.value; saved(); });
+      pane.append(el("div", { class: "setting" }, el("label", { for: "volume", style: "margin:0" }, "Alert volume"), el("div", { class: "row" }, r, out)));
+    } else if (key === "language") {
+      const row = el("div", { class: "setting" });
+      row.append(...makeSelect("language", "Language", ["English", "Español", "Français", "Deutsch", "中文", "日本語"], __state.language, (v) => { __state.language = v; saved(); }));
+      pane.append(row);
+    } else if (key === "theme") {
+      const row = el("div", { class: "setting" });
+      row.append(...makeSelect("theme", "Theme", ["Light", "Dark", "System"], __state.theme, (v) => { __state.theme = v; log("theme", v); saved(); }));
+      pane.append(row);
+    }
+  }
+}
+render();
+</script></body></html>
