@@ -330,6 +330,7 @@ describe("gemini adapter (computer_use, desktop)", () => {
     expect(mapGeminiCall("key_combination", { keys: "control+c" })[0]).toMatchObject({ keys: ["ctrl", "c"] });
     expect(mapGeminiCall("scroll_document", { direction: "up" })[0]).toMatchObject({ direction: "up", amount: 3 });
     expect(mapGeminiCall("hotkey", { keys: ["Meta", "v"] })[0]).toMatchObject({ keys: ["cmd", "v"] });
+    expect(mapGeminiCall("default_agent_api:click_at", { x: 1, y: 2 })[0]).toMatchObject({ type: "click" });
     expect(() => mapGeminiCall("open_web_browser", {})).toThrow();
   });
 });

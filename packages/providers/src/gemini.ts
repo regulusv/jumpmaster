@@ -32,7 +32,9 @@ function pt(args: Record<string, unknown>, xk = "x", yk = "y") {
 }
 
 /** Map one predefined computer-use function call to canonical actions. Exported for conformance tests. */
-export function mapGeminiCall(name: string, args: Record<string, unknown>): Action[] {
+export function mapGeminiCall(rawName: string, args: Record<string, unknown>): Action[] {
+  // Flash-Lite sometimes namespaces the call, e.g. "default_agent_api:type" (seen 2026-12-16).
+  const name = rawName.slice(rawName.lastIndexOf(":") + 1);
   const target = pt(args);
   const click = (button: "left" | "right" | "middle", count: number) => {
     if (!target) throw new Error(`${name} needs x and y`);

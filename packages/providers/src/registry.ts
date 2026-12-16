@@ -123,7 +123,8 @@ export const BUILTIN_MODELS: ModelCapabilitiesInput[] = [
   gemini("gemini-4-argon", { displayName: "Gemini 4 Argon" }),
   gemini("gemini-3.5-flash-lite", {
     displayName: "Gemini 3.5 Flash-Lite",
-    notes: "Paid list price. Free tier costs nothing.",
+    status: "verified",
+    notes: "Verified by a full canvas run with a real key (2026-12-16). Paid list price. Free tier costs nothing.",
     pricing: { inputPerMTok: 0.3, outputPerMTok: 2.5, cacheReadPerMTok: 0.03, currency: "USD", asOf: AS_OF },
   }),
 
