@@ -114,9 +114,18 @@ export const BUILTIN_MODELS: ModelCapabilitiesInput[] = [
   openai("gpt-6.2-astra", { displayName: "GPT-6.2 Astra" }),
 
   // --- Google: computer_use tool, desktop environment, 0-1000 coordinates ---
-  gemini("gemini-3.8-flash", { displayName: "Gemini 3.8 Flash", status: "verified", notes: "Name from the computer-use docs example (2026-11)." }),
+  gemini("gemini-3.8-flash", {
+    displayName: "Gemini 3.8 Flash",
+    status: "verified",
+    notes: "Name from the computer-use docs example (2026-11). Paid list price through 2026-12-31; it doubles on 2027-01-01. Free tier costs nothing.",
+    pricing: { inputPerMTok: 0.75, outputPerMTok: 3.75, cacheReadPerMTok: 0.075, currency: "USD", asOf: AS_OF },
+  }),
   gemini("gemini-4-argon", { displayName: "Gemini 4 Argon" }),
-  gemini("gemini-3.5-flash-lite", { displayName: "Gemini 3.5 Flash-Lite" }),
+  gemini("gemini-3.5-flash-lite", {
+    displayName: "Gemini 3.5 Flash-Lite",
+    notes: "Paid list price. Free tier costs nothing.",
+    pricing: { inputPerMTok: 0.3, outputPerMTok: 2.5, cacheReadPerMTok: 0.03, currency: "USD", asOf: AS_OF },
+  }),
 
   // --- OpenAI-compatible: vision (mode C) and text-only (mode D). Base URLs and names are placeholders to confirm. ---
   compat("deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", false, { displayName: "DeepSeek (chat)" }),

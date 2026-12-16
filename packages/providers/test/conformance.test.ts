@@ -302,6 +302,28 @@ describe("gemini adapter (computer_use, desktop)", () => {
     expect(responses[1].parts[0].inlineData.mimeType).toBe("image/png");
   });
 
+  it("retries a rate-limited request instead of failing the run", async () => {
+    const saved = GeminiPilot.retry;
+    GeminiPilot.retry = { attempts: 3, initialDelay: 0.01, maxDelay: 0.02 };
+    try {
+      const limited = () =>
+        new Response(JSON.stringify({ error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }), {
+          status: 429,
+          headers: { "content-type": "application/json" },
+        });
+      const { fetch, requests } = replayFetch([
+        limited,
+        sse([{ data: { candidates: [{ content: { role: "model", parts: [{ text: "Done." }] }, finishReason: "STOP" }] } }]),
+      ]);
+      const p = new GeminiPilot({ capabilities: new ModelRegistry().resolve("gemini:gemini-3.8-flash"), mode: "native", reasoning: "default", apiKey: "k", fetch });
+      const events = await collect(p, { instruction: "hi", observation: observation(), results: [] });
+      expect(requests).toHaveLength(2);
+      expect(events.at(-1)).toMatchObject({ type: "turn_end", reason: "end_turn" });
+    } finally {
+      GeminiPilot.retry = saved;
+    }
+  });
+
   it("accepts the earlier action names", async () => {
     const { mapGeminiCall } = await import("../src/gemini.ts");
     expect(mapGeminiCall("click_at", { x: 1, y: 2 })[0]).toMatchObject({ type: "click" });

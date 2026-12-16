@@ -118,6 +118,13 @@ export function mapGeminiCall(name: string, args: Record<string, unknown>): Acti
 }
 
 export class GeminiPilot implements Pilot {
+  /**
+   * Retries for 408/429/5xx (the SDK does none unless asked). Free-tier keys hit per-minute
+   * limits often; without this one 429 ends the run as a harness error. Waits 5, 10, 20, 40,
+   * 60 s (about 2 min in all), which covers a per-minute window but not a used-up daily quota.
+   * Tests may lower the delays.
+   */
+  static retry = { attempts: 6, initialDelay: 5, maxDelay: 60 };
   readonly ref: string;
   readonly mode = "native" as const;
   #ai: GoogleGenAI;
@@ -133,7 +140,11 @@ export class GeminiPilot implements Pilot {
     const baseUrl = opts.baseUrl ?? opts.capabilities.baseUrl;
     this.#ai = new GoogleGenAI({
       apiKey: opts.apiKey ?? "missing",
-      httpOptions: { ...(baseUrl ? { baseUrl } : {}), ...(opts.fetch ? { fetch: opts.fetch } : {}) } as never,
+      httpOptions: {
+        ...(baseUrl ? { baseUrl } : {}),
+        ...(opts.fetch ? { fetch: opts.fetch } : {}),
+        retryOptions: { ...GeminiPilot.retry },
+      } as never,
     });
   }
 
