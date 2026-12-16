@@ -28,6 +28,12 @@ export const REALTIME_LIMITS = Variants.LIMITS;
  * on the wrong order) than this fail the run (review N2).
  */
 export const MAX_MISSES = 2;
+/**
+ * R05 allows no early Deploy click at all: with a few allowed, clicking on a timetable passed
+ * (review round 3, P1). The build time is drawn from a range much wider than the deadline.
+ */
+export const R05_MAX_EARLY = 0;
+export const R05_BUILD_MS = Variants.R05_BUILD_MS;
 
 const s = <T>(x: unknown) => x as T;
 const V = (ctx: JudgeContext): Variant => {
@@ -188,7 +194,7 @@ export const REALTIME_TASKS: BenchTask[] = [
       const v = V(ctx);
       const st = s<ProgressState>(ctx.state);
       if (!st.startedAt) return fail("the build was never started");
-      if (st.earlyClicks > MAX_MISSES) return { ...fail(`clicked Deploy ${st.earlyClicks} times before it was ready (at most ${MAX_MISSES})`), metrics: { earlyClicks: st.earlyClicks } };
+      if (st.earlyClicks > R05_MAX_EARLY) return { ...fail(`clicked Deploy before the build finished (${st.earlyClicks} time${st.earlyClicks === 1 ? "" : "s"})`), metrics: { earlyClicks: st.earlyClicks } };
       if (!st.readyAt) return fail("the build never finished (run ended too early)");
       if (!st.clickedAt) return fail("Deploy was never clicked");
       const reactionMs = st.clickedAt - st.readyAt;
@@ -198,7 +204,8 @@ export const REALTIME_TASKS: BenchTask[] = [
       if (findAll(o, /Deploying/).length) return "done";
       if (findAll(o, "Start build", { role: "button", exact: true })[0]?.enabled) return [click(o, "Start build", { role: "button", exact: true })];
       const ready = findAll(o, /Ready to deploy/).length > 0;
-      return ready ? [click(o, "Deploy", { role: "button", exact: true })] : [wait(150)];
+      // Look about once a second: a build of up to 30 s stays within the session's turn limit.
+      return ready ? [click(o, "Deploy", { role: "button", exact: true })] : [wait(1000)];
     },
   },
   {

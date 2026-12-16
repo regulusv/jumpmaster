@@ -1,12 +1,12 @@
 import AppKit
 import Foundation
 
-// anydive-helper: device protocol 1.0 host for macOS.
+// anydive-helper: device protocol 1.1 host for macOS.
 // Usage: anydive-helper [--blocked-apps "1Password,Keychain Access"] [--human-quiet-ms 1500]
 // Requests arrive on stdin, one JSON-RPC object per line; responses and "event" notifications go
 // to stdout. Logs go to stderr. See docs/device-protocol.md.
 
-let PROTOCOL_VERSION = "1.0.0"
+let PROTOCOL_VERSION = "1.1.0"
 let HELPER_VERSION = "0.1.0-preview.1"
 
 final class Host {
@@ -90,6 +90,8 @@ final class Host {
             safety.clearEstop()
             return NSNull()
         case "shutdown":
+            // Never exit with a mouse button still pressed.
+            inputQueue.sync { _ = Input.releaseAll() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exit(0) }
             return NSNull()
         default: throw DeviceError(code: "unsupported", message: "unknown method \(method)")
@@ -158,6 +160,17 @@ final class Host {
     typealias Job = (Input.Check) throws -> Void
 
     func perform(_ a: JSON) async -> [String: Any] {
+        if a["type"]?.string == "release_all" {
+            // Allowed while the user is active and during an emergency stop: it only lets go.
+            // Queued behind the running action, which stops within ~10 ms once the user is active.
+            let r = await withCheckedContinuation { (c: CheckedContinuation<(released: [String], leftToUser: [String]), Never>) in
+                inputQueue.async { c.resume(returning: Input.releaseAll()) }
+            }
+            var parts: [String] = []
+            if !r.released.isEmpty { parts.append("released \(r.released.joined(separator: ", ")) mouse button") }
+            if !r.leftToUser.isEmpty { parts.append("left \(r.leftToUser.joined(separator: ", ")) to the user, who is holding it") }
+            return ["ok": true, "message": parts.isEmpty ? "nothing was held" : parts.joined(separator: "; ")]
+        }
         do {
             // Checks and AppKit/AX work on the main actor; event posting on the input queue.
             let job = try await MainActor.run { try self.prepare(a) }

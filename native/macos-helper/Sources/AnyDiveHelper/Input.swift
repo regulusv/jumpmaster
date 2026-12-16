@@ -74,10 +74,37 @@ enum Input {
         }
     }
 
+    /// Buttons we pressed with mouse_down and have not let go yet. The only input that stays
+    /// pressed between actions (click, drag, key and hold_key always let go on the way out).
+    /// Touched only on Host.inputQueue.
+    static var heldButtons = Set<String>()
+
     static func mouse(down: Bool, button: String) {
         let (b, d, u, _) = buttonTypes(button)
         let p = CGEvent(source: nil)?.location ?? .zero
         post(CGEvent(mouseEventSource: source, mouseType: down ? d : u, mouseCursorPosition: p, mouseButton: b))
+        if down { heldButtons.insert(button) } else { heldButtons.remove(button) }
+    }
+
+    /// release_all (device protocol 1.1): let go of every button we still hold. A button the user
+    /// is physically holding right now is left alone: posting its "up" would end the user's own
+    /// drag, and the user's release ends ours too. Returns the buttons released and those left to
+    /// the user. Runs on Host.inputQueue after the running action, which stops within ~10 ms of
+    /// human input and releases its own keys and buttons.
+    static func releaseAll() -> (released: [String], leftToUser: [String]) {
+        var released: [String] = [], left: [String] = []
+        for name in heldButtons.sorted() {
+            let (b, _, u, _) = buttonTypes(name)
+            if CGEventSource.buttonState(.hidSystemState, button: b) {
+                left.append(name)
+            } else {
+                let p = CGEvent(source: nil)?.location ?? .zero
+                post(CGEvent(mouseEventSource: source, mouseType: u, mouseCursorPosition: p, mouseButton: b))
+                released.append(name)
+            }
+        }
+        heldButtons.removeAll()
+        return (released, left)
     }
 
     static func drag(from: CGPoint, to: CGPoint, durationMs: Int, mods: [String], check: Check) throws {

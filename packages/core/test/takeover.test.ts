@@ -46,6 +46,25 @@ describe("user takeover", () => {
     expect(next.observation.timestamp).toBeGreaterThan(humanAt);
   });
 
+  it("a device that cannot release (protocol 1.0 host) is reported as unconfirmed, and the run still pauses", async () => {
+    const { dev } = mailDesktop();
+    const perform = dev.perform.bind(dev);
+    // Like a 1.0 host: it does not know release_all.
+    dev.perform = async (a) => (a.type === "release_all" ? { ok: false, code: "unsupported", message: "unknown action release_all" } : perform(a));
+    const p = new ScriptedPilot([[{ type: "move", target: el("body") }, { type: "mouse_down" }, { type: "mouse_up" }], [{ type: "done", success: true, summary: "ok" }]], { actionDelayMs: 40 });
+    const { session, events } = makeSession(dev, p, {
+      autoResumeAfterMs: 50,
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === "action_result" && e.seq === 1) dev.simulateHumanInput("mouse");
+      },
+    });
+    await session.run("press on the body");
+    expect(events.find((e) => e.type === "human_takeover")).toMatchObject({ released: false });
+    expect(dev.performed.map((a) => a.type)).toEqual(["move", "mouse_down"]);
+    expect(p.inputs[1]!.note).toContain(TAKEOVER_NOTE);
+  });
+
   it("drops the rest of a fast-loop reply too", async () => {
     const { dev } = mailDesktop();
     const p = new ScriptedPilot(

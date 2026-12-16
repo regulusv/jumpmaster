@@ -28,3 +28,6 @@ First developer preview (milestone M1).
   - Human input wins: on `human_input` the core releases every key and mouse button it holds (new device action `release_all`, device protocol 1.1), stops the running action, drops the rest of the reply and tells the model to decide again from the new screen. The browser and fake devices can simulate the user.
   - Every action records six moments (screenshot, request, first model output, action ready, input start, input done) in the run record; `leaderboard.json` has the median of each stage for realtime runs. Adapters report the first streamed output.
   - Realtime tier: new task R08 (human conflict): the user grabs the mouse and changes the screen while the model holds a button; the model must stop, let go, look again and finish. Its 1 s limit is not calibrated.
+- Fixes from the third review (before the preview went public):
+  - R05 can no longer be passed by clicking Deploy on a timetable: one early click fails, the build takes 4 to 30 s, and the deadline is 10 s.
+  - The macOS helper speaks device protocol 1.1 and implements `release_all`, leaving alone a button the user is physically holding; it also lets go before it exits. When a device cannot confirm the release, the command line warns the user in red.

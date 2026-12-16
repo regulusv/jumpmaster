@@ -1,6 +1,6 @@
 # anydive-helper (macOS)
 
-The only part of AnyDive that sees the screen and moves the mouse. It speaks [device protocol 1.0](../../docs/device-protocol.md) on stdio and never uses the network.
+The only part of AnyDive that sees the screen and moves the mouse. It speaks [device protocol 1.1](../../docs/device-protocol.md) on stdio and never uses the network.
 
 ## Build
 
@@ -29,6 +29,7 @@ Grant these to the app that runs the helper (your terminal, or the AnyDive app l
 - Typing is refused into secure text fields and while Secure Event Input is on.
 - Synthetic events carry a marker; any other input counts as the human and is reported as `human_input`.
 - Two Esc presses within a second trigger an emergency stop; input is refused until `clearEmergencyStop`.
+- When you take over, the core sends `release_all`: the helper lets go of any mouse button the agent pressed with `mouse_down` and still holds (clicks, drags and key presses always let go by themselves). A button you are physically holding at that moment is left alone, so your own drag is not cut; your release ends it. Not tested on a Mac yet.
 
 ## Status
 

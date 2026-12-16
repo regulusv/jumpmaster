@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findChrome } from "@anydive/device";
 import { rectCenter, type SessionEvent, type SessionOutcome } from "@anydive/protocol";
-import { at, CI_SEEDS, click, find, findAll, judgeRun, judgeUntouched, key, MAX_MISSES, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, variantFor, verifyReference, wait, type SolveFn } from "../src/index.ts";
+import { at, CI_SEEDS, click, find, findAll, judgeRun, judgeUntouched, key, MAX_MISSES, R05_BUILD_MS, R05_MAX_EARLY, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, variantFor, verifyReference, wait, type SolveFn } from "../src/index.ts";
 
 /** Spec item 6: realtime tier. Every task has a timed reference solution that CI runs. */
 
@@ -17,6 +17,20 @@ describe("realtime tier definition", () => {
     }
     expect(task("R07").inject?.afterSteps).toBe(2);
     expect(task("R08").human?.script).toBeTypeOf("function");
+  });
+
+  it("R05: no early click allowed, and no single blind click time passes on most seeds (review round 3, P1)", () => {
+    expect(R05_MAX_EARLY).toBe(0);
+    const limit = REALTIME_LIMITS.R05!;
+    expect(R05_BUILD_MS[1] - R05_BUILD_MS[0]).toBeGreaterThan(2 * limit);
+    const ready = Array.from({ length: 500 }, (_, i) => variantFor("R05", i + 1).page.readyAfterMs as number);
+    expect(Math.min(...ready)).toBeGreaterThanOrEqual(R05_BUILD_MS[0]);
+    expect(Math.max(...ready)).toBeLessThanOrEqual(R05_BUILD_MS[1]);
+    // A model that never looks gets one click (any early click fails). The best fixed click time
+    // lands within the deadline on well under half of the seeds.
+    let best = 0;
+    for (let t = R05_BUILD_MS[0]; t <= R05_BUILD_MS[1] + limit; t += 250) best = Math.max(best, ready.filter((r) => r <= t && t - r <= limit).length / ready.length);
+    expect(best).toBeLessThan(0.45);
   });
 
   it("realtime runs never wait for the screen to settle; other tasks keep the defaults (review N2)", () => {
@@ -77,8 +91,22 @@ describe.skipIf(!findChrome())("realtime tasks in headless Chrome", () => {
     };
     const { result } = await verifyReference(task("R05"), { solver: spam });
     expect(result.pass).toBe(false);
-    expect(result.reason).toMatch(new RegExp(`before it was ready \\(at most ${MAX_MISSES}\\)`));
+    expect(result.reason).toMatch(/^clicked Deploy before the build finished/);
   }, 60_000);
+
+  // ---------------- review round 3, P1: no passing R05 on a timetable ----------------
+
+  it("R05 fails the reviewer's timetable (Start, wait 3.1 s, Deploy, wait 2 s, Deploy, wait 2 s, Deploy) on every CI seed", async () => {
+    const timetable: SolveFn = (o, turn) => {
+      if (turn > 0) return "done";
+      const deploy = click(o, "Deploy", { role: "button", exact: true });
+      return [click(o, "Start build", { role: "button", exact: true }), wait(3100), deploy, wait(2000), deploy, wait(2000), deploy];
+    };
+    for (const seed of CI_SEEDS) {
+      const { result } = await verifyReference(task("R05"), { seed, solver: timetable });
+      expect(result.pass, `seed ${seed}: ${result.reason}`).toBe(false);
+    }
+  }, 90_000);
 
   it("R01 fails when the model clicks around the stage instead of reacting", async () => {
     let shots = 0;

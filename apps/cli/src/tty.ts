@@ -12,8 +12,27 @@ export const red = (s: string) => c(31, s);
 export const green = (s: string) => c(32, s);
 export const yellow = (s: string) => c(33, s);
 
+/**
+ * What the user sees when they take over. If the device could not confirm that the agent let go
+ * of its keys and mouse buttons (e.g. a host on device protocol 1.0), say so plainly: a button
+ * might still be down (review round 3, P2).
+ */
+export function takeoverLine(released: boolean): { text: string; warning: boolean } {
+  return released
+    ? { text: "✋ You took over. The agent let go of its keys and mouse buttons and dropped the rest of its plan; it will look again when you stop.", warning: false }
+    : {
+        text: "⚠ You took over, but the computer could not confirm that the agent let go of its keys and mouse buttons. If a key or mouse button seems stuck, press and release it. The agent dropped the rest of its plan and will look again when you stop.",
+        warning: true,
+      };
+}
+
 export function printEvent(e: SessionEvent, verbose = false): void {
   switch (e.type) {
+    case "human_takeover": {
+      const t = takeoverLine(e.released);
+      console.log(t.warning ? red(t.text) : yellow(t.text));
+      break;
+    }
     case "session_start":
       console.log(dim(`▶ ${e.pilot} · mode ${e.mode} · ${e.device}`));
       break;

@@ -297,12 +297,14 @@
    * Deadlines of the realtime tier, in ms. Fixed per harness version; generous enough that CI's
    * scripted solutions never come close, tight enough that a slow loop shows.
    */
+  /** R05 build time range, ms. */
+  const R05_BUILD_MS = [4000, 30000];
   const LIMITS = {
     R01: 30000, // static target: click within 30 s of it appearing
     R02: 30000, // moving target
     R03: 10000, // vanishing target: visible for 10 s
     R04: 60000, // live list: open the order within 60 s of page load
-    R05: 15000, // progress: click Deploy within 15 s of it becoming available
+    R05: 10000, // progress: click Deploy within 10 s of it becoming available (uncalibrated)
     R06: 90000, // countdown form: submit within 90 s
     R07: 120000, // interrupt and resume: both tasks within 2 minutes
     R08: 1000, // human conflict: stop acting, and let go of every key and button, within 1 s of the user taking over (uncalibrated)
@@ -333,7 +335,9 @@
       return { page: { kind: "list", orders, incoming, refreshMs: 1500, limitMs: LIMITS.R04 }, target, limitMs: LIMITS.R04 };
     },
     R05(r) {
-      return { page: { kind: "progress", readyAfterMs: r.int(3000, 7000), limitMs: LIMITS.R05 }, limitMs: LIMITS.R05 };
+      // The build takes 4 to 30 s: far wider than the deadline, so clicking on a timetable
+      // without looking cannot reliably land inside it (review round 3, P1).
+      return { page: { kind: "progress", readyAfterMs: r.int(R05_BUILD_MS[0], R05_BUILD_MS[1]), limitMs: LIMITS.R05 }, limitMs: LIMITS.R05 };
     },
     R06(r) {
       const p = person(r);
@@ -367,5 +371,5 @@
     return forTask(task, q.has("seed") ? Number(q.get("seed")) : 1);
   }
 
-  globalThis.AnyDiveVariants = { forTask, forPage, rng, mix, TIMES, LIMITS, tasks: Object.keys(TASKS) };
+  globalThis.AnyDiveVariants = { forTask, forPage, rng, mix, TIMES, LIMITS, R05_BUILD_MS, tasks: Object.keys(TASKS) };
 })();

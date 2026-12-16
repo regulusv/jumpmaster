@@ -18,7 +18,7 @@ Hosts never call models and never use the network.
 
 Notifications from the host: `{"jsonrpc":"2.0","method":"event","params":{…}}` with `human_input`, `emergency_stop`, `emergency_stop_cleared`, `screen_changed` or `log`.
 
-1.1 adds one action, `{"type":"release_all"}`: let go of every key and mouse button this host is holding for the agent. The core sends it as soon as it sees `human_input`. A host must accept it while the user is active and during an emergency stop (it only ever releases). A 1.0 host answers it with an error; the core then reports the release as unconfirmed.
+1.1 adds one action, `{"type":"release_all"}`: let go of every key and mouse button this host is holding for the agent. The core sends it as soon as it sees `human_input`. A host must accept it while the user is active and during an emergency stop (it only ever releases). A host should not release a button the user is physically holding at that moment (that would end the user's own drag); the macOS helper checks the hardware button state and leaves such a button to the user. A 1.0 host answers `release_all` with an error; the core then reports the release as unconfirmed and the command line tells the user to check for a stuck key or button.
 
 ## Coordinates
 

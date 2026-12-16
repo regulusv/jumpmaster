@@ -13,6 +13,8 @@ interface VariantsApi {
   TIMES: string[];
   /** Realtime-tier deadlines in ms, by task id. */
   LIMITS: Record<string, number>;
+  /** R05 build time range [min, max] in ms. */
+  R05_BUILD_MS: [number, number];
   tasks: string[];
 }
 

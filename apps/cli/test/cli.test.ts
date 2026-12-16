@@ -8,7 +8,7 @@ import { findChrome, JsonRpcDevice } from "@anydive/device";
 import { parseConfig } from "@anydive/core";
 import { stopSwitchProblem } from "../src/assemble.ts";
 import { parseSeedsFile } from "../src/main.ts";
-import { answerApproves } from "../src/tty.ts";
+import { answerApproves, takeoverLine } from "../src/tty.ts";
 
 const run = promisify(execFile);
 const BIN = new URL("../bin/anydive.mjs", import.meta.url).pathname;
@@ -94,5 +94,14 @@ describe("no stop switch, no real desktop (review finding 8)", () => {
   it("sandboxed devices need no stop switch", () => {
     expect(stopSwitchProblem("browser", { emergencyStop: false, humanInputDetection: false })).toBeUndefined();
     expect(stopSwitchProblem("fake", { emergencyStop: false, humanInputDetection: false })).toBeUndefined();
+  });
+});
+
+describe("taking over (review round 3, P2)", () => {
+  it("warns plainly when the device could not confirm the release", () => {
+    expect(takeoverLine(true)).toMatchObject({ warning: false });
+    const t = takeoverLine(false);
+    expect(t.warning).toBe(true);
+    expect(t.text).toMatch(/could not confirm.*let go.*stuck/);
   });
 });
