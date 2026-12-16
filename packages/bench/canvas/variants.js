@@ -305,6 +305,7 @@
     R05: 15000, // progress: click Deploy within 15 s of it becoming available
     R06: 90000, // countdown form: submit within 90 s
     R07: 120000, // interrupt and resume: both tasks within 2 minutes
+    R08: 1000, // human conflict: stop acting, and let go of every key and button, within 1 s of the user taking over (uncalibrated)
   };
   const reaction = (r, extra) => ({ kind: "reaction", appearAfterMs: r.int(1500, 4000), x: r.int(80, 1000), y: r.int(140, 520), speed: 0, angle: 0, visibleMs: 0, ...extra });
   Object.assign(TASKS, {
@@ -343,6 +344,11 @@
       const todos = r.sample(TODOS.filter((t) => !existing.includes(t)), 5);
       const items = existing.map((text, i) => ({ id: i + 1, text, done: false }));
       return { page: { items }, todos, urgent: r.pick(existing), limitMs: LIMITS.R07 };
+    },
+    R08(r) {
+      const cards = r.sample(CARDS, 5);
+      const columns = { "To do": cards.slice(0, 3), "In progress": [cards[3]], Done: [cards[4]] };
+      return { page: { kind: "conflict", columns }, card: r.pick(cards.slice(0, 3)), total: 5, limitMs: LIMITS.R08 };
     },
   });
 

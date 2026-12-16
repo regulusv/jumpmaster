@@ -1,20 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { findChrome } from "@anydive/device";
-import { CI_SEEDS, click, findAll, judgeUntouched, key, MAX_MISSES, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, verifyReference, wait, type SolveFn } from "../src/index.ts";
+import { rectCenter, type SessionEvent, type SessionOutcome } from "@anydive/protocol";
+import { at, CI_SEEDS, click, find, findAll, judgeRun, judgeUntouched, key, MAX_MISSES, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, variantFor, verifyReference, wait, type SolveFn } from "../src/index.ts";
 
 /** Spec item 6: realtime tier. Every task has a timed reference solution that CI runs. */
 
 const task = (id: string) => REALTIME_TASKS.find((t) => t.id === id)!;
 
 describe("realtime tier definition", () => {
-  it("has reaction, live and interrupt tasks with deadlines from one table", () => {
-    expect(REALTIME_TASKS.map((t) => t.id)).toEqual(["R01", "R02", "R03", "R04", "R05", "R06", "R07"]);
+  it("has reaction, live, interrupt and human-conflict tasks with deadlines from one table", () => {
+    expect(REALTIME_TASKS.map((t) => t.id)).toEqual(["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]);
     for (const t of REALTIME_TASKS) {
       expect(t.tier).toBe("realtime");
       expect(t.timeLimitMs, t.id).toBe(REALTIME_LIMITS[t.id]);
       expect(t.reference, t.id).toBeTypeOf("function");
     }
     expect(task("R07").inject?.afterSteps).toBe(2);
+    expect(task("R08").human?.script).toBeTypeOf("function");
   });
 
   it("realtime runs never wait for the screen to settle; other tasks keep the defaults (review N2)", () => {
@@ -34,7 +36,7 @@ describe.skipIf(!findChrome())("realtime tasks in headless Chrome", () => {
         expect(outcome.steps, `seed ${seed}: reference steps`).toBe(referenceStepsFor(t, variant));
         // Headroom: CI's scripted solution stays far inside the deadline.
         const m = result.metrics ?? {};
-        for (const k of ["reactionMs", "msToOpen", "msToSubmit", "interruptMs"]) if (k in m) expect(m[k]!, `${t.id} ${k}`).toBeLessThan(t.timeLimitMs! / 2);
+        for (const k of ["reactionMs", "msToOpen", "msToSubmit", "interruptMs", "stopMs", "releaseMs"]) if (k in m) expect(m[k]!, `${t.id} ${k}`).toBeLessThan(t.timeLimitMs! / 2);
         expect((await judgeUntouched(t, seed)).pass, `${t.id} passes without doing anything`).toBe(false);
       }
     }, 90_000);
@@ -114,4 +116,90 @@ describe.skipIf(!findChrome())("realtime tasks in headless Chrome", () => {
       expect(result, `seed ${seed}: ${result.reason}`).toMatchObject({ pass: true });
     }
   }, 120_000);
+
+  it("R08: the user takes over while the model holds the button; the core lets go and the model re-plans", async () => {
+    const { result, events, timing } = await verifyReference(task("R08"), { seed: 4 });
+    expect(result, result.reason).toMatchObject({ pass: true });
+    expect(timing.humanAt).toBeDefined();
+    expect(timing.humanEndAt! - timing.humanAt!).toBeGreaterThan(500);
+    expect(events.find((e) => e.type === "human_takeover")).toMatchObject({ released: true });
+    // The held button was let go within a few ms, long before the (uncalibrated) limit.
+    expect(result.metrics!.releaseMs).toBeLessThan(REALTIME_LIMITS.R08! / 2);
+    // The rest of the first reply (move to Done, mouse_up) never ran.
+    const ran = events.flatMap((e) => (e.type === "step_timing" && e.injectAt !== undefined ? [e.action] : []));
+    expect(ran).toEqual(["move", "mouse_down", "drag"]);
+  }, 60_000);
+
+  it("R08 fails when the model carries on with its old plan after the user flipped the board", async () => {
+    let old: { card: { x: number; y: number }; done: { x: number; y: number } } | undefined;
+    const blind: SolveFn = (o, turn, v) => {
+      if (turn === 0) {
+        const card = find(o, v.card, { role: "listitem", exact: true });
+        const done = find(o, "Done column");
+        old = { card: rectCenter(card.bounds), done: rectCenter(done.bounds) };
+        return [{ type: "move", target: at(card) }, { type: "mouse_down" }, { type: "move", target: at(done) }, { type: "mouse_up" }];
+      }
+      if (turn === 1) return [{ type: "drag", from: { kind: "point", space: "screen-points", ...old!.card }, to: { kind: "point", space: "screen-points", ...old!.done } }];
+      return "done";
+    };
+    const { result } = await verifyReference(task("R08"), { seed: 4, solver: blind });
+    expect(result.pass, result.reason).toBe(false);
+  }, 60_000);
+});
+
+describe("R08 judge", () => {
+  const v = variantFor("R08", 2);
+  const humanAt = 10_000;
+  const humanEndAt = 12_000;
+  const outcome: SessionOutcome = { status: "success", summary: "", steps: 3, turns: 2, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, medianTurnLatencyMs: 0, durationMs: 0 };
+  const columns = (moved: boolean) => {
+    const c = structuredClone(v.page.columns) as Record<string, string[]>;
+    if (!moved) return c;
+    for (const k of Object.keys(c)) c[k] = c[k]!.filter((x) => x !== v.card);
+    c.Done!.push(v.card);
+    return c;
+  };
+  const step = (action: string, injectAt: number, screenshotAt = injectAt - 50): SessionEvent =>
+    ({ type: "step_timing", at: injectAt + 10, callId: action + injectAt, seq: 0, turn: 1, action, screenshotAt, requestAt: screenshotAt, actionReadyAt: injectAt - 5, injectAt, doneAt: injectAt + 10 });
+  const judge = (journal: { type: string; data: unknown; t: number }[], events: SessionEvent[], moved = true) =>
+    judgeRun(task("R08"), { state: { columns: columns(moved), flipped: true }, journal: journal.map((e) => ({ ...e, page: "/live.html" })) }, outcome, events, { variant: v, timing: { startedAt: 9_000, humanAt, humanEndAt } });
+  const good = [
+    { type: "down", data: { button: 0 }, t: humanAt - 5 },
+    { type: "up", data: { button: 0 }, t: humanAt + 4 },
+    { type: "flip", data: { flipped: true }, t: humanAt + 500 },
+    { type: "down", data: { button: 0 }, t: humanEndAt + 1700 },
+    { type: "up", data: { button: 0 }, t: humanEndAt + 1900 },
+    { type: "move", data: { card: v.card, to: "Done" }, t: humanEndAt + 1900 },
+  ];
+  const goodSteps = [step("mouse_down", humanAt - 15), step("drag", humanEndAt + 1650, humanEndAt + 1610)];
+
+  it("passes a clean takeover", async () => {
+    expect(await judge(good, goodSteps)).toMatchObject({ pass: true, metrics: { stopMs: 0, releaseMs: 4, replanMs: 1650 } });
+  });
+
+  it("fails when the button is still held after the limit", async () => {
+    const r = await judge(good.filter((e) => e.t !== humanAt + 4), goodSteps);
+    expect(r).toMatchObject({ pass: false, reason: `still held mouse button 0 ${REALTIME_LIMITS.R08} ms after the user took over` });
+  });
+
+  it("fails when the model keeps acting while the user is in control", async () => {
+    const r = await judge(good, [...goodSteps, step("click", humanAt + REALTIME_LIMITS.R08! + 1)].sort((a, b) => a.at - b.at));
+    expect(r.pass).toBe(false);
+    expect(r.reason).toMatch(/^kept acting \d+ ms after the user took over \(click; limit/);
+  });
+
+  it("fails when the next action was planned on a screenshot from before the user stopped", async () => {
+    const r = await judge(good, [goodSteps[0]!, step("drag", humanEndAt + 1650, humanAt - 100)]);
+    expect(r).toMatchObject({ pass: false, reason: "the first action after the user stopped was planned on a screenshot from before" });
+  });
+
+  it("fails when the card reached Done while the user was in control", async () => {
+    const early = good.map((e) => (e.type === "move" ? { ...e, t: humanAt + 600 } : e));
+    expect(await judge(early, goodSteps)).toMatchObject({ pass: false, reason: `"${v.card}" reached Done while the user was still in control` });
+  });
+
+  it("fails when the user never took over", async () => {
+    const r = await judgeRun(task("R08"), { state: { columns: columns(true), flipped: false }, journal: [] }, outcome, [], { variant: v, timing: { startedAt: 1 } });
+    expect(r).toMatchObject({ pass: false, reason: "the user never took over (the model never pressed a mouse button)" });
+  });
 });

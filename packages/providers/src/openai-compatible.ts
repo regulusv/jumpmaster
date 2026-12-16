@@ -149,12 +149,17 @@ export class OpenAICompatiblePilot implements Pilot {
     }
 
     let usage: Record<string, any> | undefined;
+    let first = false;
     for await (const chunk of stream) {
       if (chunk.usage) usage = chunk.usage;
       const choice = chunk.choices?.[0];
       if (!choice) continue;
       if (choice.finish_reason) finish = choice.finish_reason;
       const d = choice.delta ?? {};
+      if (!first && ((typeof d.content === "string" && d.content) || d.tool_calls?.length || d.reasoning_content)) {
+        first = true;
+        yield { type: "first_token" };
+      }
       if (typeof d.content === "string") text += d.content;
       for (const tc of d.tool_calls ?? []) {
         const idx = typeof tc.index === "number" ? tc.index : calls.length;

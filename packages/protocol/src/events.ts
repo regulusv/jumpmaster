@@ -38,6 +38,14 @@ export type SessionEvent =
   | { type: "user_message"; at: number; text: string }
   /** A local reflex ran instead of a model turn (interactive use only). */
   | { type: "reflex"; at: number; text: string; name: string }
+  /** Where one action's time went (see StepTiming). Sent after the action's result. */
+  | ({ type: "step_timing"; at: number } & StepTiming)
+  /**
+   * The user touched the mouse or keyboard: the core released every key and button it held
+   * (`released` false when the device could not confirm it), stopped the running action and
+   * dropped the rest of the reply.
+   */
+  | { type: "human_takeover"; at: number; released: boolean }
   | { type: "refusal"; at: number; message: string }
   | { type: "error"; at: number; message: string }
   | { type: "session_end"; at: number; outcome: SessionOutcome };
@@ -52,4 +60,28 @@ export interface SessionOutcome {
   /** Median model latency per turn, ms. */
   medianTurnLatencyMs: number;
   durationMs: number;
+}
+
+/**
+ * Six moments of one action, in the session's clock (ms since epoch). A moment the interface
+ * cannot see is left out, never estimated: no first token from a pilot that does not stream it,
+ * no inject or done for an action that never reached the device.
+ * - screenshotAt: the turn's observation (screenshot) was in hand
+ * - requestAt: the turn's request went to the model
+ * - firstTokenAt: the first model output arrived (shared by all actions of the turn)
+ * - actionReadyAt: this action was parsed and handed to the core
+ * - injectAt: the core started sending input for it to the device (after resolution and policy)
+ * - doneAt: the device finished it
+ */
+export interface StepTiming {
+  callId: string;
+  seq: number;
+  turn: number;
+  action: string;
+  screenshotAt?: number;
+  requestAt: number;
+  firstTokenAt?: number;
+  actionReadyAt: number;
+  injectAt?: number;
+  doneAt?: number;
 }

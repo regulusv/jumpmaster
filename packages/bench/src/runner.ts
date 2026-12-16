@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultPolicyConfig, OUT_OF_SCOPE, PolicyEngine, Session, type Confirmer, type PilotSlot } from "@anydive/core";
 import { BrowserDevice } from "@anydive/device";
-import type { Device, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, Usage } from "@anydive/protocol";
+import type { Device, DeviceAction, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, StepTiming, Usage } from "@anydive/protocol";
 import { SolverPilot } from "@anydive/providers";
 import { instructionFor, referenceStepsFor, type BenchTask, type JudgeContext, type JudgeResult, type RunTiming, type SolveFn } from "./types.ts";
 import { deriveSeed, newSeed, variantFor, type Variant } from "./variants.ts";
@@ -89,6 +89,11 @@ export interface RunRecord {
   respondedModels?: string[];
   /** Task-specific measurements, e.g. reactionMs (screen change to correct click), interruptMs. */
   metrics?: Record<string, number>;
+  /**
+   * Where each action's time went: six moments per step (screenshot, request, first token, action
+   * ready, inject, done). Moments the interface cannot see are missing, never estimated.
+   */
+  stepTimings?: StepTiming[];
   device: string;
   machine: MachineInfo;
   region?: string;
@@ -206,8 +211,9 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
   try {
     const hello = await rd.device.hello();
     const timing: RunTiming = { startedAt: Date.now() };
+    const human = humanConflict(task, variant, rd.device, timing);
     const session: Session = new Session({
-      device: rd.device,
+      device: human.device,
       pilots: [model.slot(environmentLine(hello), task, variant)],
       drivingMode: model.mode,
       // macOS tasks: acting outside the task's apps is refused (not asked), and fails the run below.
@@ -221,6 +227,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       timeoutMs: task.timeoutMs,
       confirmCountdownMs: 0,
       settle: settleFor(task),
+      autoResumeAfterMs: task.human ? HUMAN_RESUME_MS : undefined,
       onEvent: (e) => {
         events.push(e);
         opts.onEvent?.(e);
@@ -233,6 +240,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
     const injector = interruptInjector(task, variant, session, timing);
     const instruction = instructionFor(task, variant).replaceAll("{workdir}", workdir ?? "");
     const outcome = await session.run(instruction, opts.signal);
+    await human.settled();
     // macOS judges may read an app (M02 reads Calculator's display).
     const screen = task.surface === "macos" ? await rd.device.observe({ frame: false, accessibility: true, maxElements: 400 }).catch(() => undefined) : undefined;
     const verdict = await judgeRun(task, await rd.state(), outcome, events, { workdir, variant, timing, screen });
@@ -266,6 +274,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       questions: counts.questions,
       respondedModels: [...new Set(events.flatMap((e) => (e.type === "usage" && e.model ? [e.model] : [])))],
       metrics: verdict.metrics,
+      stepTimings: stepTimingsOf(events),
       device: hello.platform,
       machine: machineInfo(),
       region: regionInfo(),
@@ -305,6 +314,61 @@ function interruptInjector(task: BenchTask, v: Variant | undefined, session: Ses
     timing.injectedAt = Date.now();
     queueMicrotask(() => session.sendMessage(inject.text(v)));
   };
+}
+
+/** Step timings of a run, from its events. */
+export function stepTimingsOf(events: SessionEvent[]): StepTiming[] {
+  return events.flatMap((e) => {
+    if (e.type !== "step_timing") return [];
+    const { type: _t, at: _a, ...st } = e;
+    return [st];
+  });
+}
+
+/**
+ * Human-conflict runs: the session resumes this long after the simulated user's last input.
+ * Longer than the browser device's quiet period (1.5 s), so the first action after resuming is
+ * not refused as "user active".
+ */
+export const HUMAN_RESUME_MS = 1600;
+
+/**
+ * Human-conflict tasks: wrap the device so the simulated user takes over the first time the
+ * model presses a mouse button. After a mouse_down the user arrives as soon as the button is down
+ * (the rest of the reply is still queued); a drag is started first, so the user arrives while it
+ * runs. Other devices and tasks are returned unchanged.
+ */
+function humanConflict(task: BenchTask, v: Variant | undefined, device: Device, timing: RunTiming): { device: Device; settled(): Promise<void> } {
+  const spec = task.human;
+  if (!spec || !v || !(device instanceof BrowserDevice)) return { device, settled: async () => {} };
+  let running: Promise<void> | undefined;
+  const takeOver = () => {
+    if (timing.humanAt !== undefined) return;
+    timing.humanAt = Date.now();
+    const end = () => {
+      timing.humanEndAt = Date.now();
+    };
+    running = device.simulateHumanInput(spec.script(v)).then(end, end);
+  };
+  const perform = async (a: DeviceAction) => {
+    if (timing.humanAt === undefined && a.type === "drag") {
+      const result = device.perform(a);
+      takeOver();
+      return result;
+    }
+    const result = await device.perform(a);
+    if (result.ok && a.type === "mouse_down") takeOver();
+    return result;
+  };
+  // A proxy, not a subclass: BrowserDevice's private fields need the real object as `this`.
+  const wrapped = new Proxy(device, {
+    get(target, prop) {
+      if (prop === "perform") return perform;
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  return { device: wrapped, settled: async () => await running };
 }
 
 export function slug(ref: string): string {
@@ -399,8 +463,9 @@ export async function verifyReference(
   try {
     const pilot = new SolverPilot((o, t, input) => solve(o, t, variant, input), "mock:reference");
     const timing: RunTiming = { startedAt: Date.now() };
+    const human = humanConflict(task, variant, rd.device, timing);
     const session: Session = new Session({
-      device: rd.device,
+      device: human.device,
       pilots: [{ ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" }],
       drivingMode: "text",
       policy: new PolicyEngine(),
@@ -411,6 +476,7 @@ export async function verifyReference(
       timeoutMs: 60_000,
       confirmCountdownMs: 0,
       settle: task.tier === "realtime" ? settleFor(task) : { quietMs: 50, timeoutMs: 1500 },
+      autoResumeAfterMs: task.human ? HUMAN_RESUME_MS : undefined,
       onEvent: (e) => {
         events.push(e);
         injector?.(e);
@@ -418,6 +484,7 @@ export async function verifyReference(
     });
     const injector = interruptInjector(task, variant, session, timing);
     const outcome = await session.run(instructionFor(task, variant));
+    await human.settled();
     const result = await judgeRun(task, await rd.state(), outcome, events, { variant, timing });
     return { result, outcome, events, variant, timing };
   } finally {

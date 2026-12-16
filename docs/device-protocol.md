@@ -1,4 +1,4 @@
-# Device protocol 1.0
+# Device protocol 1.1
 
 The core talks to a device host (the macOS helper, or any other host) over stdio: newline-delimited JSON-RPC 2.0. The schemas are in `packages/protocol/src/device.ts` and are the source of truth.
 
@@ -18,6 +18,8 @@ Hosts never call models and never use the network.
 
 Notifications from the host: `{"jsonrpc":"2.0","method":"event","params":{…}}` with `human_input`, `emergency_stop`, `emergency_stop_cleared`, `screen_changed` or `log`.
 
+1.1 adds one action, `{"type":"release_all"}`: let go of every key and mouse button this host is holding for the agent. The core sends it as soon as it sees `human_input`. A host must accept it while the user is active and during an emergency stop (it only ever releases). A 1.0 host answers it with an error; the core then reports the release as unconfirmed.
+
 ## Coordinates
 
 Screen points in the global desktop space, origin top-left of the main display. A frame carries the `region` it shows, so `screen = region.origin + px * region.size / frame.size`. Model coordinate spaces (image pixels, 0–1000, 0–1) are converted in the core, never in the host.
@@ -29,7 +31,7 @@ Screen points in the global desktop space, origin top-left of the main display. 
 ## Example
 
 ```
-→ {"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocolVersion":"1.0.0"}}
+→ {"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocolVersion":"1.1.0"}}
 ← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"1.0.0","kind":"macos",…}}
 → {"jsonrpc":"2.0","id":2,"method":"perform","params":{"type":"type","text":"hunter2"}}
 ← {"jsonrpc":"2.0","id":2,"result":{"ok":false,"code":"secure_field","message":"the focused field is a password field"}}

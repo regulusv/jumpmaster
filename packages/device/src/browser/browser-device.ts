@@ -53,7 +53,12 @@ export interface BrowserDeviceOptions {
   blockedHosts?: string[];
   /** Block all network access except `sites` (default true: benchmark runs are hermetic). */
   offline?: boolean;
+  /** After (simulated) user input, refuse synthetic input for this long. Default 1500 ms. */
+  humanQuietMs?: number;
 }
+
+/** What a simulated user does, through the page's own mouse and keyboard. */
+export type HumanScript = (page: Page) => Promise<void>;
 
 const CHROME_PATHS = [
   "/usr/bin/google-chrome",
@@ -129,6 +134,11 @@ export class BrowserDevice implements Device {
   #lastFrameHash = "";
   #cursor: Point = { x: 0, y: 0 };
   #version: string;
+  readonly humanQuietMs: number;
+  #lastHumanInput = -Infinity;
+  /** Keys and mouse buttons we pressed and have not released (release_all lets go of them). */
+  readonly keysDown = new Set<string>();
+  readonly buttonsDown = new Set<"left" | "right" | "middle">();
 
   private constructor(browser: Browser, context: BrowserContext, page: Page, cdp: CDPSession, opts: BrowserDeviceOptions) {
     this.browser = browser;
@@ -139,6 +149,55 @@ export class BrowserDevice implements Device {
     this.height = opts.height ?? 800;
     this.blockedHosts = new Set(opts.blockedHosts ?? []);
     this.#version = browser.version();
+    this.humanQuietMs = opts.humanQuietMs ?? 1500;
+  }
+
+  #humanActive(): boolean {
+    return Date.now() - this.#lastHumanInput < this.humanQuietMs;
+  }
+
+  /**
+   * Simulate the user taking over (benchmark and tests only; a real browser window has no input
+   * detection). Marks the user active and emits `human_input` right away, so the next synthetic
+   * action is refused and a running one stops at its next check; then plays `script` with the
+   * page's own mouse and keyboard, as the user. The quiet period counts from the end of it.
+   */
+  async simulateHumanInput(script?: HumanScript, kind: "mouse" | "keyboard" = "mouse"): Promise<void> {
+    this.#lastHumanInput = Date.now();
+    this.#events.emit({ type: "human_input", kind, at: this.#lastHumanInput });
+    if (script) {
+      await script(this.page);
+      this.#lastHumanInput = Date.now();
+      this.#events.emit({ type: "human_input", kind, at: this.#lastHumanInput });
+    }
+  }
+
+  async #down(key: string): Promise<void> {
+    await this.page.keyboard.down(key);
+    this.keysDown.add(key);
+  }
+
+  async #up(key: string): Promise<void> {
+    this.keysDown.delete(key);
+    await this.page.keyboard.up(key);
+  }
+
+  /** Sleep in small slices; false when the user took over meanwhile. */
+  async #sleepUnlessHuman(ms: number): Promise<boolean> {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (this.#humanActive()) return false;
+      await new Promise((r) => setTimeout(r, Math.min(10, end - Date.now())));
+    }
+    return !this.#humanActive();
+  }
+
+  async #releaseAll(): Promise<void> {
+    for (const k of [...this.keysDown].reverse()) await this.#up(k).catch(() => {});
+    for (const b of [...this.buttonsDown]) {
+      this.buttonsDown.delete(b);
+      await this.page.mouse.up({ button: b }).catch(() => {});
+    }
   }
 
   static async launch(opts: BrowserDeviceOptions = {}): Promise<BrowserDevice> {
@@ -292,6 +351,12 @@ export class BrowserDevice implements Device {
 
   async perform(input: DeviceActionInput): Promise<DeviceActionResult> {
     const a = DeviceActionSchema.parse(input);
+    // Letting go is always allowed, even while the user is active.
+    if (a.type === "release_all") {
+      await this.#releaseAll();
+      return { ok: true };
+    }
+    if (this.#humanActive()) return { ok: false, code: "human_active", message: "the user is using the mouse or keyboard" };
     if (this.blockedHosts.has(this.#host())) return { ok: false, code: "blocked_app", message: `${this.#host()} is blocked` };
     const inBounds = (p: Point) => p.x >= 0 && p.y >= 0 && p.x < this.width && p.y < this.height;
     const m = this.page.mouse;
@@ -302,9 +367,9 @@ export class BrowserDevice implements Device {
           if (!inBounds(a.at)) return { ok: false, code: "out_of_bounds", message: `(${a.at.x},${a.at.y}) is outside the page` };
           const element = await this.elementAt(a.at);
           const mods = modifiersToKeys(a.modifiers);
-          for (const mk of mods) await k.down(mk);
+          for (const mk of mods) await this.#down(mk);
           await m.click(a.at.x, a.at.y, { button: a.button, clickCount: a.count });
-          for (const mk of mods.reverse()) await k.up(mk);
+          for (const mk of mods.reverse()) await this.#up(mk);
           this.#cursor = { ...a.at };
           return { ok: true, element: element ?? undefined };
         }
@@ -316,28 +381,39 @@ export class BrowserDevice implements Device {
         case "drag": {
           if (!inBounds(a.from) || !inBounds(a.to)) return { ok: false, code: "out_of_bounds", message: "outside the page" };
           const mods = modifiersToKeys(a.modifiers);
-          for (const mk of mods) await k.down(mk);
+          for (const mk of mods) await this.#down(mk);
           await m.move(a.from.x, a.from.y);
           await m.down();
-          const steps = Math.max(8, Math.round(a.durationMs / 16));
-          await m.move(a.to.x, a.to.y, { steps });
+          this.buttonsDown.add("left");
+          // Move in short legs so a user taking over stops the drag midway (and lets go).
+          const legs = Math.max(4, Math.round(a.durationMs / 50));
+          for (let i = 1; i <= legs; i++) {
+            if (this.#humanActive()) {
+              await this.#releaseAll();
+              return { ok: false, code: "human_active", message: "the user took over during the drag" };
+            }
+            await m.move(a.from.x + ((a.to.x - a.from.x) * i) / legs, a.from.y + ((a.to.y - a.from.y) * i) / legs, { steps: 2 });
+          }
           await m.up();
-          for (const mk of mods.reverse()) await k.up(mk);
+          this.buttonsDown.delete("left");
+          for (const mk of mods.reverse()) await this.#up(mk);
           this.#cursor = { ...a.to };
           return { ok: true };
         }
         case "mouse_down":
           await m.down({ button: a.button });
+          this.buttonsDown.add(a.button);
           return { ok: true };
         case "mouse_up":
+          this.buttonsDown.delete(a.button);
           await m.up({ button: a.button });
           return { ok: true };
         case "scroll": {
           await m.move(a.at.x, a.at.y);
           const mods = modifiersToKeys(a.modifiers);
-          for (const mk of mods) await k.down(mk);
+          for (const mk of mods) await this.#down(mk);
           await m.wheel(a.dx * 100, a.dy * 100);
-          for (const mk of mods.reverse()) await k.up(mk);
+          for (const mk of mods.reverse()) await this.#up(mk);
           this.#cursor = { ...a.at };
           return { ok: true };
         }
@@ -345,7 +421,11 @@ export class BrowserDevice implements Device {
           // Host safety floor: never type into a password field.
           if (await this.page.evaluate(activeIsSecure))
             return { ok: false, code: "secure_field", message: "refusing to type into a password field; hand it to the user" };
-          await k.type(a.text, { delay: 5 });
+          // In short chunks, so a user taking over stops the typing.
+          for (let i = 0; i < a.text.length; i += 8) {
+            if (this.#humanActive()) return { ok: false, code: "human_active", message: `the user took over after ${i} of ${a.text.length} characters` };
+            await k.type(a.text.slice(i, i + 8), { delay: 5 });
+          }
           return { ok: true };
         case "key": {
           const combo = a.keys.map(toPlaywrightKey).join("+");
@@ -358,10 +438,10 @@ export class BrowserDevice implements Device {
           if (!keysAllowedInSecureField(a.keys) && (await this.page.evaluate(activeIsSecure)))
             return { ok: false, code: "secure_field", message: "refusing to type into a password field" };
           const keys = a.keys.map(toPlaywrightKey);
-          for (const x of keys) await k.down(x);
-          await new Promise((r) => setTimeout(r, a.durationMs));
-          for (const x of keys.reverse()) await k.up(x);
-          return { ok: true };
+          for (const x of keys) await this.#down(x);
+          const held = await this.#sleepUnlessHuman(a.durationMs);
+          for (const x of keys.reverse()) await this.#up(x);
+          return held ? { ok: true } : { ok: false, code: "human_active", message: "the user took over; the keys were released early" };
         }
         case "open_url": {
           const url = new URL(a.url);

@@ -161,7 +161,7 @@ export async function main(argv: string[]): Promise<number> {
   const bench = program.command("bench").description("Benchmark models on the public task set");
   bench
     .command("list")
-    .description("List the scored tasks (30 basic, 7 realtime); instructions shown for seed 1")
+    .description("List the scored tasks (30 basic, 8 realtime); instructions shown for seed 1")
     .action(() => {
       for (const t of ALL_TASKS) {
         const label = t.tier === "realtime" ? "realtime" : t.surface;
@@ -244,7 +244,7 @@ export async function main(argv: string[]): Promise<number> {
   const device = program.command("device").description("Device hosts (for development)");
   device
     .command("serve-fake")
-    .description("Serve the demo fake device over stdio JSON-RPC (device protocol 1.0)")
+    .description("Serve the demo fake device over stdio JSON-RPC (device protocol 1.1)")
     .action(async () => {
       await serveDevice(demoDesktop(), process.stdin, process.stdout);
     });

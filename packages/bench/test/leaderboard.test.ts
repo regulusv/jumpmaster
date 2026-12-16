@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ModelRegistry } from "@anydive/providers";
-import { assignTiers, buildLeaderboard, CANVAS_TASKS, clusteredInterval, REALTIME_TASKS, estimateRound, LeaderboardError, MACOS_TASKS, plainText, renderMarkdown, spliceReadme, type RunRecord } from "../src/index.ts";
+import { assignTiers, buildLeaderboard, CANVAS_TASKS, clusteredInterval, REALTIME_TASKS, estimateRound, latencySegments, LeaderboardError, MACOS_TASKS, plainText, renderMarkdown, spliceReadme, type RunRecord } from "../src/index.ts";
 
 const rec = (model: string, task: string, run: number, pass: boolean, extra: Partial<RunRecord> = {}): RunRecord => ({
   schema: 1, harness: "h1", task, slug: task, surface: task.startsWith("M") ? "macos" : "canvas", category: "forms", model, mode: "native", run, pass,
@@ -132,6 +132,36 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
     const partial = buildLeaderboard([...round("a:x", () => true), ...rt(true).filter((r) => r.task !== "R07")]);
     expect(partial.entries[0]!.tier).toBeNull();
     expect(partial.entries[0]!.incomplete.join()).toMatch(/realtime tasks partly run \(missing R07\)/);
+  });
+
+  it("latency segments: medians per stage over realtime runs; stages the interface cannot see stay empty", () => {
+    // Streaming pilot: turn 1 has two actions; turn-level stages count once.
+    const streaming = [
+      { callId: "a", seq: 0, turn: 1, action: "click", screenshotAt: 0, requestAt: 20, firstTokenAt: 420, actionReadyAt: 500, injectAt: 510, doneAt: 560 },
+      { callId: "b", seq: 1, turn: 1, action: "type", screenshotAt: 0, requestAt: 20, firstTokenAt: 420, actionReadyAt: 700, injectAt: 720, doneAt: 900 },
+    ];
+    // Non-streaming pilot: no first token; a refused action has no inject or done.
+    const blocking = [{ callId: "c", seq: 0, turn: 1, action: "click", screenshotAt: 0, requestAt: 40, actionReadyAt: 1040 }];
+    expect(latencySegments([{ stepTimings: streaming }])).toEqual({
+      screenshotToRequest: { medianMs: 20, n: 1 },
+      requestToFirstToken: { medianMs: 400, n: 1 },
+      firstTokenToAction: { medianMs: 180, n: 2 },
+      requestToAction: { medianMs: 580, n: 2 },
+      actionToInject: { medianMs: 15, n: 2 },
+      injectToDone: { medianMs: 115, n: 2 },
+      screenshotToDone: { medianMs: 730, n: 2 },
+    });
+    const seg = latencySegments([{ stepTimings: blocking }])!;
+    expect(seg.requestToFirstToken).toBeUndefined();
+    expect(seg.firstTokenToAction).toBeUndefined();
+    expect(seg.injectToDone).toBeUndefined();
+    expect(seg.requestToAction).toEqual({ medianMs: 1000, n: 1 });
+    expect(latencySegments([{}])).toBeUndefined();
+    // On the board: realtime runs only, and only when the realtime tier is complete.
+    const rt = round("a:x", () => true, REAL, { tier: "realtime", stepTimings: streaming });
+    const board = buildLeaderboard([...round("a:x", () => true, CANVAS, { stepTimings: blocking }), ...rt]);
+    expect(board.entries[0]!.latency?.requestToFirstToken).toEqual({ medianMs: 400, n: REAL.length * 3 });
+    expect(buildLeaderboard(round("a:x", () => true)).entries[0]!.latency).toBeUndefined();
   });
 });
 

@@ -67,7 +67,10 @@ describe("anthropic adapter (computer_toolset_20260801)", () => {
     ]);
     const p = new AnthropicPilot({ capabilities: caps, mode: "native", reasoning: "default", apiKey: "k", fetch });
     const t1 = await collect(p, { instruction: "Type Ada and save", observation: observation(), results: [] });
-    expect(t1[0]).toEqual({ type: "text", text: "Filling the form." });
+    // The first stream event is reported once, for latency segments; then the text.
+    expect(t1[0]).toEqual({ type: "first_token" });
+    expect(t1.filter((e) => e.type === "first_token")).toHaveLength(1);
+    expect(t1[1]).toEqual({ type: "text", text: "Filling the form." });
     const a = actions(t1);
     expect(a.map((x) => x.callId)).toEqual(["toolu_A", "toolu_B", "toolu_C"]);
     expect(a[0]!.action).toMatchObject({ type: "click", target: { kind: "point", x: 640, y: 400, space: "image-pixels" }, modifiers: ["shift"] });
@@ -194,6 +197,9 @@ describe("openai adapter (Responses API computer tool)", () => {
     ]);
     const p = new OpenAIPilot({ capabilities: caps, mode: "native", reasoning: "thorough", apiKey: "k", fetch });
     const t1 = await collect(p, { instruction: "do it", observation: observation(), results: [] });
+    // Latency segments: one first_token, before any action.
+    expect(t1.filter((e) => e.type === "first_token")).toHaveLength(1);
+    expect(t1.findIndex((e) => e.type === "first_token")).toBeLessThan(Math.max(0, t1.findIndex((e) => e.type === "action")));
     const a = actions(t1);
     expect(a.map((x) => x.action.type)).toEqual(["click", "type", "key", "scroll", "drag", "click"]);
     expect(a.every((x) => x.callId === "call_1")).toBe(true);
@@ -263,6 +269,9 @@ describe("gemini adapter (computer_use, desktop)", () => {
     ]);
     const p = new GeminiPilot({ capabilities: caps, mode: "native", reasoning: "default", apiKey: "k", fetch });
     const t1 = await collect(p, { instruction: "accept terms", observation: observation(), results: [] });
+    // Latency segments: one first_token, before any action.
+    expect(t1.filter((e) => e.type === "first_token")).toHaveLength(1);
+    expect(t1.findIndex((e) => e.type === "first_token")).toBeLessThan(Math.max(0, t1.findIndex((e) => e.type === "action")));
     const a = actions(t1);
     expect(a[0]!.action).toMatchObject({ type: "click", target: { kind: "point", x: 500, y: 250, space: "normalized-1000" } });
     expect(a[0]!.safety).toMatchObject({ kind: "require_confirmation", message: "Must check check-box." });
@@ -331,6 +340,9 @@ describe("openai-compatible adapter (vision and text modes)", () => {
     const p = createPilot({ capabilities: caps, mode: "text", reasoning: "default", apiKey: "k", fetch });
     expect(p).toBeInstanceOf(OpenAICompatiblePilot);
     const t1 = await collect(p, { instruction: "Enter Ada and save", observation: observation({ frame: undefined }), results: [] });
+    // Latency segments: one first_token, before any action.
+    expect(t1.filter((e) => e.type === "first_token")).toHaveLength(1);
+    expect(t1.findIndex((e) => e.type === "first_token")).toBeLessThan(Math.max(0, t1.findIndex((e) => e.type === "action")));
     const a = actions(t1);
     expect(a.map((x) => x.action)).toMatchObject([
       { type: "type", text: "Ada", target: { kind: "element", id: "e1" } },

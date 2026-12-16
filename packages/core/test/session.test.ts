@@ -187,7 +187,7 @@ describe("session: driving loop on the fake device", () => {
     expect(out.status).toBe("success");
     const resumed = p.inputs[1]!;
     expect(resumed.note).toMatch(/interrupted/);
-    expect(resumed.note).toMatch(/used the mouse or keyboard/);
+    expect(resumed.note).toMatch(/took over the mouse or keyboard.*decide again/);
     expect(resumed.results).toEqual([]);
   });
 

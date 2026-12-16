@@ -80,6 +80,11 @@ describe("macOS benchmark tasks stay in their apps", () => {
     const { record } = await run(turns((o) => [click(o, "7", { role: "button" })], () => [done("7,006,652")]));
     expect(record.reason).not.toMatch(/outside/);
     expect(record.pass).toBe(true);
+    // Every step's timing goes into the run record; a scripted pilot has no first token.
+    expect(record.stepTimings).toHaveLength(1);
+    expect(record.stepTimings![0]).toMatchObject({ action: "click", turn: 1 });
+    expect(record.stepTimings![0]!.firstTokenAt).toBeUndefined();
+    expect(record.stepTimings![0]!.doneAt).toBeGreaterThanOrEqual(record.stepTimings![0]!.injectAt!);
   });
 });
 

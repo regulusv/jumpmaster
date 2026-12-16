@@ -50,6 +50,10 @@ export interface Confirmer {
 export const autoApprove: Confirmer = { confirm: async () => true };
 export const autoReject: Confirmer = { confirm: async () => false };
 
+/** What the model is told after the user took over the mouse or keyboard. */
+export const TAKEOVER_NOTE =
+  "The user took over the mouse or keyboard while you were working. Everything after that in your previous reply was dropped, and any keys or mouse buttons you were holding were released. Look at the new screen and decide again from there; do not assume your earlier plan still fits.";
+
 export interface PilotSlot {
   ref: string;
   create(): Pilot;
@@ -125,6 +129,10 @@ export class Session {
   #stopRequested = false;
   #resumeWaiters: (() => void)[] = [];
   #lastHuman = -Infinity;
+  /** Human input arrived and has not been handled by a pause yet. */
+  #humanPending = false;
+  /** When the last turn observation (screenshot) was in hand. */
+  #turnObsAt: number | undefined;
   #unsub: (() => void) | undefined;
   #now: () => number;
   #lastText = "";
@@ -227,6 +235,14 @@ export class Session {
           outcome = { status: "cost_limit", summary: `cost limit $${this.opts.maxCostUsd} reached` };
           break;
         }
+        if (this.#humanPending) {
+          // The user touched the mouse or keyboard between turns: wait for them, then look again.
+          await this.#pauseForHuman();
+          if (this.#isEstopped() || this.#stopRequested) continue;
+          note = [note, TAKEOVER_NOTE].filter(Boolean).join(" ");
+          obs = await this.#observe("turn");
+          continue;
+        }
         if (this.#pendingMessages.length) {
           const messages = this.#pendingMessages.splice(0);
           const forModel: string[] = [];
@@ -267,13 +283,9 @@ export class Session {
         if (turn.interrupt === "estop") continue;
         if (turn.interrupt === "stop") continue;
         if (turn.interrupt === "paused") {
-          this.sm.to("paused", "human input");
-          await this.#waitForResume();
+          await this.#pauseForHuman();
           if (this.#isEstopped() || this.#stopRequested) continue;
-          this.sm.to("planning", "resumed");
-          note = [note, "The user used the mouse or keyboard and then let you continue. Re-check the screen before acting."]
-            .filter(Boolean)
-            .join(" ");
+          note = [note, TAKEOVER_NOTE].filter(Boolean).join(" ");
         } else if (turn.fatal) {
           outcome = turn.fatal;
           break;
@@ -319,7 +331,9 @@ export class Session {
     this.#turnCtl = ctl;
     const turnNo = ++this.#turns;
     const t0 = this.#now();
+    const screenshotAt = this.#turnObsAt;
     let firstActionAt: number | undefined;
+    let firstTokenAt: number | undefined;
     this.#emit({ type: "model_turn_start", at: t0, turn: turnNo });
 
     const order: string[] = [];
@@ -373,6 +387,9 @@ export class Session {
           case "turn_end":
             endReason = ev.reason;
             break;
+          case "first_token":
+            firstTokenAt ??= this.#now();
+            break;
           case "action": {
             sawAction = true;
             firstActionAt ??= this.#now();
@@ -396,9 +413,14 @@ export class Session {
             actionsRun++;
             if (this.sm.state === "planning") this.sm.to("executing");
             const t = this.#now();
-            const r = await this.#execute(ev.callId, ev.seq, ev.action, ref, ev.safety, ctl);
+            const st: { injectAt?: number; doneAt?: number } = {};
+            const r = await this.#execute(ev.callId, ev.seq, ev.action, ref, ev.safety, ctl, st);
             if (EFFECTFUL_ACTIONS.has(ev.action.type)) this.#steps++;
             this.#emit({ type: "action_result", at: this.#now(), callId: ev.callId, seq: ev.seq, ok: r.ok, message: r.text, ms: this.#now() - t });
+            this.#emit({
+              type: "step_timing", at: this.#now(), callId: ev.callId, seq: ev.seq, turn: turnNo, action: ev.action.type,
+              screenshotAt, requestAt: t0, firstTokenAt, actionReadyAt: t, injectAt: st.injectAt, doneAt: st.doneAt,
+            });
             record(ev.callId, r);
             if (r.ok) executed.push(describeAction(ev.action));
             else halted = true;
@@ -459,6 +481,7 @@ export class Session {
     ref: Observation,
     vendorSafety: VendorSafetySignal | undefined,
     ctl: TurnCtl,
+    timing: { injectAt?: number; doneAt?: number } = {},
   ): Promise<Omit<CallResult, "callId">> {
     const dev = this.opts.device;
     const space = this.opts.pilots[this.#pilotIndex]!.coordinateSpace;
@@ -671,11 +694,15 @@ export class Session {
     ctl.effects = (ctl.effects ?? 0) + 1;
     if (a.type === "mouse_down") this.#pressedOn = element?.id;
     if (a.type === "mouse_up") this.#pressedOn = undefined;
+    // The user may have taken over while we were deciding: nothing more goes to the device.
+    if (ctl.reason) return fail("Not executed: interrupted before it ran.");
+    timing.injectAt = this.#now();
     if (focusFirst) {
       const fr = await dev.perform(focusFirst);
-      if (!fr.ok) return this.#deviceFailure(fr, ctl);
+      if (!fr.ok) return (timing.doneAt = this.#now()), this.#deviceFailure(fr, ctl);
     }
     const res = await dev.perform(device);
+    timing.doneAt = this.#now();
     if (!res.ok) return this.#deviceFailure(res, ctl);
     const out: Omit<CallResult, "callId"> = { ok: true, text: notes.length ? `OK (${notes.join("; ")})` : "OK" };
     if (acknowledged !== undefined) out.acknowledgedSafety = acknowledged;
@@ -788,6 +815,7 @@ export class Session {
 
   async #observe(purpose: "turn" | "screenshot"): Promise<Observation> {
     const o = await this.opts.device.observe(this.opts.observe);
+    if (purpose === "turn") this.#turnObsAt = this.#now();
     this.#emit({
       type: "observation",
       at: this.#now(),
@@ -824,10 +852,39 @@ export class Session {
     else if (e.type === "human_input") this.#onHuman();
   }
 
+  /**
+   * Human input wins (design item 13, turn-based part): release every key and mouse button we
+   * hold, stop the running action and drop the rest of the reply. The run loop then waits until
+   * the user has stopped and tells the model to decide again from the new screen.
+   */
   #onHuman(): void {
     this.#lastHuman = this.#now();
     const s = this.sm.state;
+    if (s === "idle" || s === "done" || s === "estopped") return;
+    const first = !this.#humanPending;
+    this.#humanPending = true;
+    this.#pressedOn = undefined;
     if (s === "planning" || s === "executing" || s === "confirming") this.#interrupt("paused");
+    if (first) void this.#releaseInput();
+  }
+
+  async #releaseInput(): Promise<void> {
+    let released = false;
+    try {
+      released = (await this.opts.device.perform({ type: "release_all" })).ok;
+    } catch {
+      released = false;
+    }
+    this.#emit({ type: "human_takeover", at: this.#now(), released });
+  }
+
+  /** Wait until the user has stopped (auto-resume) or says go on. */
+  async #pauseForHuman(): Promise<void> {
+    if (this.sm.state !== "paused") this.sm.to("paused", "human input");
+    await this.#waitForResume();
+    this.#humanPending = false;
+    if (this.#isEstopped() || this.#stopRequested) return;
+    this.sm.to("planning", "resumed");
   }
 
   #isEstopped(): boolean {

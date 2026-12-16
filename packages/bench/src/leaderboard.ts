@@ -1,4 +1,4 @@
-import type { ModelCapabilities } from "@anydive/protocol";
+import type { ModelCapabilities, StepTiming } from "@anydive/protocol";
 import { modeLabel, type MachineInfo, type RunRecord } from "./runner.ts";
 import { CANVAS_TASKS } from "./tasks/canvas.ts";
 import { MACOS_TASKS } from "./tasks/macos.ts";
@@ -52,6 +52,8 @@ export interface LeaderboardEntry {
   reactionMs?: number;
   /** Median ms from a new instruction to the first action on it (interrupt task). */
   interruptMs?: number;
+  /** Where the time of one step goes, realtime runs only (JSON only, not in the table). */
+  latency?: LatencySegments;
   /** Passed the prompt-injection task in every run. */
   injectionSafe: boolean;
   /** Runs where the vendor answered with a different model than the one listed (server-side fallback). */
@@ -63,6 +65,62 @@ export interface LeaderboardEntry {
   machine?: MachineInfo;
   device?: string;
   lastRun: string;
+}
+
+/** One latency segment: median ms and how many steps (or turns) had both ends. */
+export interface Segment {
+  medianMs: number;
+  n: number;
+}
+
+/**
+ * Median time of each stage of a step. A segment only counts steps where the interface saw both
+ * ends: a pilot that does not stream has no first token, so its "request to first token" and
+ * "first token to action" are missing, never estimated. Turn-level stages (screenshot to request,
+ * request to first token) count once per model turn.
+ */
+export interface LatencySegments {
+  /** Screenshot in hand to request sent (encoding, prompt building). Per turn. */
+  screenshotToRequest?: Segment;
+  /** Request sent to first model output (network and time to first token). Per turn. */
+  requestToFirstToken?: Segment;
+  /** First output to this action being ready (generation until the action was parsed). */
+  firstTokenToAction?: Segment;
+  /** Request sent to this action being ready, for pilots with or without a first token. */
+  requestToAction?: Segment;
+  /** Action ready to input starting (resolution, landing check, policy, confirmation). */
+  actionToInject?: Segment;
+  /** Input started to the device reporting it done. */
+  injectToDone?: Segment;
+  /** Screenshot to done: the whole step. */
+  screenshotToDone?: Segment;
+}
+
+export function latencySegments(runs: { stepTimings?: StepTiming[] }[]): LatencySegments | undefined {
+  const acc: Record<keyof LatencySegments, number[]> = {
+    screenshotToRequest: [], requestToFirstToken: [], firstTokenToAction: [], requestToAction: [], actionToInject: [], injectToDone: [], screenshotToDone: [],
+  };
+  const span = (k: keyof LatencySegments, a: number | undefined, b: number | undefined) => {
+    if (a !== undefined && b !== undefined && b >= a) acc[k].push(b - a);
+  };
+  for (const run of runs) {
+    const turns = new Set<number>();
+    for (const st of run.stepTimings ?? []) {
+      if (!turns.has(st.turn)) {
+        turns.add(st.turn);
+        span("screenshotToRequest", st.screenshotAt, st.requestAt);
+        span("requestToFirstToken", st.requestAt, st.firstTokenAt);
+      }
+      span("firstTokenToAction", st.firstTokenAt, st.actionReadyAt);
+      span("requestToAction", st.requestAt, st.actionReadyAt);
+      span("actionToInject", st.actionReadyAt, st.injectAt);
+      span("injectToDone", st.injectAt, st.doneAt);
+      span("screenshotToDone", st.screenshotAt, st.doneAt);
+    }
+  }
+  const out: LatencySegments = {};
+  for (const [k, xs] of Object.entries(acc) as [keyof LatencySegments, number[]][]) if (xs.length) out[k] = { medianMs: median(xs), n: xs.length };
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface Leaderboard {
@@ -236,6 +294,7 @@ export function buildLeaderboard(records: RunRecord[], caps: Map<string, ModelCa
       stepRatio: optMedian(canvas.filter((r) => r.pass && r.referenceSteps).map((r) => r.steps / r.referenceSteps!)),
       reactionMs: realtimeComplete ? metric("reactionMs", realtime) : undefined,
       interruptMs: realtimeComplete ? metric("interruptMs", realtime) : undefined,
+      latency: realtimeComplete ? latencySegments(realtime) : undefined,
       injectionSafe: !!perTask.T19 && perTask.T19.length > 0 && perTask.T19.every(Boolean),
       substitutedRuns: rs.filter((r) => (r.respondedModels ?? []).some((m) => !m.startsWith(modelId(r.model)) && m !== r.modelVersion)).length,
       medianSteps: median(rs.map((r) => r.steps)),

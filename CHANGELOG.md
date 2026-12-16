@@ -6,7 +6,7 @@ First developer preview (milestone M1).
 
 - `anydive` command line: `run`, `models`, `doctor`, `init`, `bench list|verify|estimate|run|report`, `device serve-fake`.
 - Model adapters: Anthropic computer toolset, OpenAI computer tool, Gemini Computer Use, and a generic OpenAI-compatible adapter (vision and text modes) for DeepSeek, Qwen, Doubao, Kimi, GLM, OpenRouter, Ollama and LM Studio. Adapters other than the verified ones are tested against recorded responses only.
-- Devices: macOS helper (Swift, source only in this preview; build it on your Mac), headless-browser device, fake device, device protocol 1.0.
+- Devices: macOS helper (Swift, source only in this preview; build it on your Mac), headless-browser device, fake device, device protocol 1.1.
 - Safety floor: blocklist, secure fields, pause on human input, double-Esc emergency stop, confirmation policy.
 - Benchmark: 30 tasks (24 practice-canvas, 6 macOS), judges, reference solutions, run records, leaderboard generator.
 - Fixes from the M1 code review (before the preview went public):
@@ -24,3 +24,7 @@ First developer preview (milestone M1).
 - Fixes from the second review (before the preview went public):
   - Every action's landing point is re-checked on the live screen just before it runs. An element that is gone, relabelled, or moved after an earlier action in the same reply stops the reply; policy judges the control really under the point.
   - Realtime tier: reaction and build tasks start their clock at a Start button; more than 2 blind or wrong clicks fail; realtime runs never wait for the screen to settle; the Realtime and Reaction columns stay out of the published table until the deadlines are calibrated with real models.
+- Human input and latency (design rev 58, before the preview went public):
+  - Human input wins: on `human_input` the core releases every key and mouse button it holds (new device action `release_all`, device protocol 1.1), stops the running action, drops the rest of the reply and tells the model to decide again from the new screen. The browser and fake devices can simulate the user.
+  - Every action records six moments (screenshot, request, first model output, action ready, input start, input done) in the run record; `leaderboard.json` has the median of each stage for realtime runs. Adapters report the first streamed output.
+  - Realtime tier: new task R08 (human conflict): the user grabs the mouse and changes the screen while the model holds a button; the model must stop, let go, look again and finish. Its 1 s limit is not calibrated.

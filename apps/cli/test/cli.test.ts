@@ -15,11 +15,11 @@ const BIN = new URL("../bin/anydive.mjs", import.meta.url).pathname;
 const env = { ...process.env, ANTHROPIC_API_KEY: "", NO_COLOR: "1" };
 
 describe("anydive CLI", () => {
-  it("lists the 30 basic and 7 realtime tasks, with seed-1 instructions", async () => {
+  it("lists the 30 basic and 8 realtime tasks, with seed-1 instructions", async () => {
     const { stdout } = await run("node", [BIN, "bench", "list"], { env });
     const lines = stdout.trim().split("\n");
-    expect(lines).toHaveLength(37);
-    expect(lines.filter((l) => l.includes("realtime"))).toHaveLength(7);
+    expect(lines).toHaveLength(38);
+    expect(lines.filter((l) => l.includes("realtime"))).toHaveLength(8);
     expect(stdout).not.toContain("=>");
   });
 

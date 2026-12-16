@@ -6,7 +6,7 @@ import { PointSchema, RectSchema, type Point } from "./geometry.ts";
  * Device protocol: what the core asks of a device host (macOS helper, fake device, browser device).
  * Version is negotiated in `hello`. Hosts never call models and never talk to the network.
  */
-export const DEVICE_PROTOCOL_VERSION = "1.0.0";
+export const DEVICE_PROTOCOL_VERSION = "1.1.0";
 
 export const DisplayInfoSchema = z.object({
   id: z.string(),
@@ -150,6 +150,12 @@ export const DeviceActionSchema = z.discriminatedUnion("type", [
     ttlMs: z.number().int().default(3000),
   }),
   z.object({ type: z.literal("clear_annotations") }),
+  /**
+   * Release every key and mouse button this host pressed for us and has not released yet. Sent
+   * when the user takes over. Hosts accept it even while the user is active or after an emergency
+   * stop, since it only lets go. Protocol 1.1; a 1.0 host answers `unsupported`.
+   */
+  z.object({ type: z.literal("release_all") }),
 ]);
 export type DeviceAction = z.infer<typeof DeviceActionSchema>;
 export type DeviceActionInput = z.input<typeof DeviceActionSchema>;

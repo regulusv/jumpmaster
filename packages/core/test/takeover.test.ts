@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { Pilot, PilotEvent, SessionEvent, StepTiming, TurnInput } from "@anydive/protocol";
+import { ScriptedPilot } from "@anydive/providers";
+import { TAKEOVER_NOTE } from "../src/index.ts";
+import { el, mailDesktop, makeSession } from "./helpers.ts";
+
+/** Design item 13, turn-based part: human input wins. */
+describe("user takeover", () => {
+  it("releases held buttons, stops the reply, and tells the model to look again", async () => {
+    const { dev } = mailDesktop();
+    const p = new ScriptedPilot(
+      [
+        [
+          { type: "move", target: el("body") },
+          { type: "mouse_down" },
+          { type: "move", target: el("send") },
+          { type: "mouse_up" },
+          { type: "type", text: "late" },
+        ],
+        [{ type: "done", success: true, summary: "ok" }],
+      ],
+      { actionDelayMs: 40 },
+    );
+    let humanAt = 0;
+    const { session, events } = makeSession(dev, p, {
+      autoResumeAfterMs: 50,
+      onEvent: (e) => {
+        events.push(e);
+        // The user grabs the mouse right after the model pressed the button.
+        if (e.type === "action_result" && e.seq === 1 && !humanAt) {
+          humanAt = Date.now();
+          dev.simulateHumanInput("mouse");
+        }
+      },
+    });
+    const out = await session.run("drag the body text onto Send");
+    expect(out.status).toBe("success");
+    // The button the model held was let go, and nothing after it ran.
+    expect(dev.releases[0]).toEqual(["left"]);
+    expect(dev.buttonsDown.size).toBe(0);
+    expect(dev.performed.map((a) => a.type)).toEqual(["move", "mouse_down"]);
+    expect(events.find((e) => e.type === "human_takeover")).toMatchObject({ released: true });
+    // The next turn says so, and is planned on a screen taken after the user stopped.
+    const next = p.inputs[1]!;
+    expect(next.note).toContain(TAKEOVER_NOTE);
+    expect(next.observation.timestamp).toBeGreaterThan(humanAt);
+  });
+
+  it("drops the rest of a fast-loop reply too", async () => {
+    const { dev } = mailDesktop();
+    const p = new ScriptedPilot(
+      [
+        [
+          { type: "type", text: "a", target: el("to") },
+          { type: "type", text: "b", target: el("subject") },
+          { type: "type", text: "c", target: el("body") },
+        ],
+      ],
+      { actionDelayMs: 40 },
+    );
+    const { session } = makeSession(dev, p, { autoResumeAfterMs: 50, fastLoop: { maxActionsPerTurn: 3 } });
+    setTimeout(() => dev.simulateHumanInput("keyboard"), 50);
+    await session.run("fill");
+    expect(dev.get("body")!.value ?? "").toBe("");
+    expect(p.inputs[1]!.note).toContain(TAKEOVER_NOTE);
+  });
+
+  it("pauses before the next turn when the user acts between turns", async () => {
+    const { dev } = mailDesktop();
+    const p = new ScriptedPilot([[{ type: "wait", ms: 0 }], [{ type: "done", success: true, summary: "ok" }]]);
+    let fired = false;
+    const { session, events } = makeSession(dev, p, {
+      autoResumeAfterMs: 50,
+      settle: { quietMs: 1, timeoutMs: 40 },
+      onEvent: (e) => {
+        events.push(e);
+        if (e.type === "model_turn_end" && !fired) {
+          fired = true;
+          dev.simulateHumanInput("mouse");
+        }
+      },
+    });
+    await session.run("look");
+    expect(events.some((e) => e.type === "state" && e.to === "paused")).toBe(true);
+    expect(p.inputs[1]!.note).toContain(TAKEOVER_NOTE);
+  });
+});
+
+/** Latency segments: six moments per action, none estimated. */
+describe("step timing", () => {
+  class StreamingPilot implements Pilot {
+    readonly ref = "mock:streaming";
+    readonly mode = "native" as const;
+    #turn = 0;
+    historyLength() {
+      return this.#turn;
+    }
+    async *turn(_input: TurnInput): AsyncGenerator<PilotEvent> {
+      const t = this.#turn++;
+      await new Promise((r) => setTimeout(r, 20));
+      yield { type: "first_token" };
+      await new Promise((r) => setTimeout(r, 20));
+      if (t === 0) {
+        yield { type: "action", callId: "c1", seq: 0, action: { type: "click", target: el("to"), button: "left", count: 1, modifiers: [] } };
+        yield { type: "action", callId: "c1", seq: 1, action: { type: "wait", ms: 1, maxMs: 1000 } };
+      } else yield { type: "action", callId: "d", seq: 0, action: { type: "done", success: true, summary: "ok" } };
+      yield { type: "turn_end", reason: "tool_calls" };
+    }
+  }
+
+  it("records screenshot, request, first token, action ready, inject and done in order", async () => {
+    const { dev } = mailDesktop();
+    const { session, events } = makeSession(dev, new StreamingPilot());
+    await session.run("click To");
+    const [click, wait] = events.filter((e): e is SessionEvent & StepTiming => e.type === "step_timing");
+    expect(click!.action).toBe("click");
+    const order = [click!.screenshotAt!, click!.requestAt, click!.firstTokenAt!, click!.actionReadyAt, click!.injectAt!, click!.doneAt!];
+    expect(order.every((x) => typeof x === "number")).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(click!.firstTokenAt! - click!.requestAt).toBeGreaterThanOrEqual(15);
+    // A wait never reaches the device: no inject or done, nothing invented.
+    expect(wait).toMatchObject({ action: "wait", firstTokenAt: click!.firstTokenAt });
+    expect(wait!.injectAt).toBeUndefined();
+    expect(wait!.doneAt).toBeUndefined();
+  });
+
+  it("leaves the first token out when the pilot does not report it", async () => {
+    const { dev } = mailDesktop();
+    const { session, events } = makeSession(dev, [[{ type: "click", target: el("to") }]]);
+    await session.run("click To");
+    const t = events.find((e): e is SessionEvent & StepTiming => e.type === "step_timing")!;
+    expect(t.firstTokenAt).toBeUndefined();
+    expect(t.injectAt).toBeDefined();
+  });
+});

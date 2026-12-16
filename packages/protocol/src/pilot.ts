@@ -33,7 +33,12 @@ export type PilotEvent =
   | { type: "refusal"; message: string; category?: string }
   /** Model output could not be parsed into actions; the core reports this back on the next turn. */
   | { type: "invalid"; callId?: string; message: string }
-  | { type: "turn_end"; reason: "tool_calls" | "end_turn" | "max_tokens" | "refusal" | "error" };
+  | { type: "turn_end"; reason: "tool_calls" | "end_turn" | "max_tokens" | "refusal" | "error" }
+  /**
+   * The first piece of model output arrived on the stream (text, thinking, or a tool call). Once
+   * per turn. Adapters that cannot see it (non-streaming) do not send it; nothing is estimated.
+   */
+  | { type: "first_token" };
 
 export interface CallResult {
   callId: string;

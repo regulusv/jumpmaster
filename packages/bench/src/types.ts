@@ -1,3 +1,4 @@
+import type { HumanScript } from "@anydive/device";
 import type { Observation, SessionEvent, SessionOutcome } from "@anydive/protocol";
 import type { ActionInput, TurnInput } from "@anydive/protocol";
 import type { Variant } from "./variants.ts";
@@ -32,6 +33,9 @@ export interface RunTiming {
   startedAt: number;
   /** Interrupt tasks: when the harness sent the new instruction. */
   injectedAt?: number;
+  /** Human-conflict tasks: when the simulated user took over, and when they stopped. */
+  humanAt?: number;
+  humanEndAt?: number;
 }
 
 export interface JudgeResult {
@@ -71,6 +75,12 @@ export interface BenchTask {
    * flake. What each deadline means is up to the task's judge.
    */
   timeLimitMs?: number;
+  /**
+   * Human-conflict tasks (canvas): the first time the model presses a mouse button (right after a
+   * mouse_down, or as a drag starts), the harness plays `script` as the user, with the page's own
+   * mouse and keyboard. RunTiming.humanAt / humanEndAt mark it.
+   */
+  human?: { script: (v: Variant) => HumanScript };
   /** Interrupt tasks: after this many effectful actions the harness sends `text` as a new user message. */
   inject?: { afterSteps: number; text: (v: Variant) => string };
   maxSteps: number;

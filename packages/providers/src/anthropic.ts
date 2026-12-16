@@ -217,7 +217,12 @@ export class AnthropicPilot implements Pilot {
 
     const blocks = new Map<number, { type: string; id?: string; name?: string; toolset?: string | null; json: string; text: string }>();
     let seq = 0;
+    let first = false;
     for await (const ev of stream as AsyncIterable<Record<string, any>>) {
+      if (!first && (ev.type === "content_block_start" || ev.type === "content_block_delta")) {
+        first = true;
+        yield { type: "first_token" };
+      }
       if (ev.type === "content_block_start") {
         const b = ev.content_block;
         blocks.set(ev.index, { type: b.type, id: b.id, name: b.name, toolset: b.toolset_name, json: "", text: b.type === "text" ? (b.text ?? "") : "" });

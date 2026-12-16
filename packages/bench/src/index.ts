@@ -15,7 +15,7 @@ export { MACOS_TASKS, plainText, calculatorJudge, calculatorReadouts } from "./t
 export { REALTIME_TASKS, REALTIME_LIMITS, MAX_MISSES } from "./tasks/realtime.ts";
 
 /**
- * Every task: the 30 basic ones (24 canvas, CI-reproducible, + 6 macOS-native) and the 7 realtime
+ * Every task: the 30 basic ones (24 canvas, CI-reproducible, + 6 macOS-native) and the 8 realtime
  * ones (canvas, scored in their own column).
  */
 export const ALL_TASKS: BenchTask[] = [...CANVAS_TASKS, ...MACOS_TASKS, ...REALTIME_TASKS];

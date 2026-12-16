@@ -12,7 +12,7 @@ AnyDive has three layers. Only the bottom one touches the machine; only the midd
 │                        openai-compatible · mock               │  never per brand
 │ packages/bench         tasks · judges · runner · leaderboard  │
 ├──────────────────────────────────────────────────────────────┤
-│ packages/device        Device interface; fake; headless       │  device protocol 1.0
+│ packages/device        Device interface; fake; headless       │  device protocol 1.1
 │                        browser; JSON-RPC client/server        │  (JSON-RPC over stdio)
 │ native/macos-helper    Swift: ScreenCaptureKit, AX, CGEvent,  │  the safety floor lives here
 │                        event tap, blocklist, secure fields    │
@@ -47,6 +47,10 @@ Adapters translate every vendor's tool calls into one action set (`packages/prot
 6. wait for the screen to settle (skipped in realtime benchmark runs), observe again, repeat until `done`, a limit, a stop or an emergency stop.
 
 Interrupts (your message, stop, human input, emergency stop) abort the model stream; the next turn tells the model which actions had already run. Fallback models take over on errors and refusals with a note about where the previous model stopped.
+
+Human input wins. When the device reports that the user touched the mouse or keyboard, the core at once asks the device to let go of every key and mouse button the agent holds (`release_all`), stops the running action before it reaches the device, and drops the rest of the reply (fast-loop actions included). It then waits until the user has been quiet (interactive runs: until you resume; benchmark runs: 1.6 s), looks again, and tells the model that the user took over, that the rest of its reply was dropped and held keys were released, and to decide again from the new screen. Only the turn-based part is done: the streaming version (cancelling actions already sent to a live model) is M2, and the macOS helper does not detect real input until it has been built and tested on a Mac.
+
+Every action carries six moments in the session clock, emitted as `step_timing` after its result: the turn's screenshot was in hand, the request went out, the first model output came back (streaming pilots only), the action was ready, input started, input done. Missing moments are left out, never estimated.
 
 ### Fast loop
 

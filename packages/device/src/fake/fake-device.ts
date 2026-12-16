@@ -173,6 +173,11 @@ export class FakeDevice implements Device {
     return this.#estopped;
   }
 
+  /** Mouse buttons pressed by mouse_down and not released yet. */
+  readonly buttonsDown = new Set<string>();
+  /** Each release_all, with the buttons it let go of. */
+  readonly releases: string[][] = [];
+
   /** Simulate the user touching the mouse or keyboard. */
   simulateHumanInput(kind: "mouse" | "keyboard" = "mouse"): void {
     this.#lastHumanInput = this.#now();
@@ -284,6 +289,12 @@ export class FakeDevice implements Device {
 
   async perform(input: DeviceActionInput): Promise<DeviceActionResult> {
     const a = DeviceActionSchema.parse(input);
+    // Letting go is always allowed, even during user input or an emergency stop.
+    if (a.type === "release_all") {
+      this.releases.push([...this.buttonsDown]);
+      this.buttonsDown.clear();
+      return { ok: true };
+    }
     // ---- host safety floor: checked before anything touches the screen ----
     if (this.#estopped) return this.#refuse(a, "estopped", "emergency stop is active; the user must clear it");
     if (this.#now() - this.#lastHumanInput < this.humanQuietMs)
@@ -372,6 +383,8 @@ export class FakeDevice implements Device {
           return this.#refuse(a, "secure_field", "password field");
         this.performed.push(a);
         if (a.type === "scroll") this.cursor = { ...a.at };
+        if (a.type === "mouse_down") this.buttonsDown.add(a.button);
+        if (a.type === "mouse_up") this.buttonsDown.delete(a.button);
         return { ok: true };
       case "open_url":
         return { ok: false, code: "unsupported", message: "the fake device has no browser" };

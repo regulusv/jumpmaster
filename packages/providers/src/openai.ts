@@ -177,7 +177,13 @@ export class OpenAIPilot implements Pilot {
 
     let seq = 0;
     let final: Record<string, any> | undefined;
+    let first = false;
     for await (const ev of stream) {
+      // Any output event (item added or done, a text, reasoning or argument delta), not lifecycle events.
+      if (!first && typeof ev.type === "string" && (/^response\.(output_|reasoning|content_part|function_call|computer_call)/.test(ev.type) || ev.type.endsWith(".delta"))) {
+        first = true;
+        yield { type: "first_token" };
+      }
       if (ev.type === "response.output_item.done") {
         const item = ev.item as Record<string, any>;
         if (item.type === "computer_call") {

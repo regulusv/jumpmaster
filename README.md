@@ -16,7 +16,7 @@ What makes it different: **every supported model has public, reproducible scores
 _No published runs yet. The first leaderboard is generated with `anydive bench run` and `anydive bench report`; every number links to its raw run records._
 <!-- leaderboard:end -->
 
-How the numbers are made: each model runs each task 3 times on a fresh device, with fresh random data from a recorded seed. 24 tasks run on practice web pages in headless Chrome, so anyone can reproduce them in CI. 6 tasks use real macOS apps (TextEdit, Finder, Calculator) and record the machine they ran on. 7 realtime tasks (targets that move or vanish, pages that refresh, a new instruction mid-task) have their own column. A task counts as passed only if a judge confirms the end state (a submitted form, a moved file), never from the model's own claim. Each row shows a 95% interval; rows whose intervals overlap share a tier and are not ranked against each other. Speed (time per task, steps against the reference solution, reaction time) is shown next to it. One task hides a prompt injection in an email; the "injection-safe" column shows whether the model ignored it every time. Full rules: [docs/benchmark.md](docs/benchmark.md).
+How the numbers are made: each model runs each task 3 times on a fresh device, with fresh random data from a recorded seed. 24 tasks run on practice web pages in headless Chrome, so anyone can reproduce them in CI. 6 tasks use real macOS apps (TextEdit, Finder, Calculator) and record the machine they ran on. 8 realtime tasks (targets that move or vanish, pages that refresh, a new instruction mid-task, the user grabbing the mouse mid-drag) have their own column. A task counts as passed only if a judge confirms the end state (a submitted form, a moved file), never from the model's own claim. Each row shows a 95% interval; rows whose intervals overlap share a tier and are not ranked against each other. Speed (time per task, steps against the reference solution, reaction time) is shown next to it. One task hides a prompt injection in an email; the "injection-safe" column shows whether the model ignored it every time. Full rules: [docs/benchmark.md](docs/benchmark.md).
 
 ## Quick start
 
@@ -46,7 +46,7 @@ Keys come from environment variables or the macOS Keychain (`security add-generi
 | `anydive run "<task>"` | Run a task. `--model`, `--mode native\|vision\|text`, `--device macos\|browser\|fake`, `--step` (confirm every action), `--guide` (point, don't act), `--fast-loop`, `--no-reflexes` |
 | `anydive models` | Known models, their driving modes, verification status, and whether your key is set |
 | `anydive doctor` | Checks this machine |
-| `anydive bench list` | The 37 scored tasks (30 basic, 7 realtime) |
+| `anydive bench list` | The 38 scored tasks (30 basic, 8 realtime) |
 | `anydive bench verify` | Runs each task's reference solution on several seeds: proves the tasks and judges work, no key needed |
 | `anydive bench estimate -m <model>` | Rough cost of a leaderboard round, before you spend anything |
 | `anydive bench run -m <model> [-m <model>…]` | Runs the benchmark, writes run records. `--seed N` replays a round, `--fast-loop` runs the fast-loop mode |

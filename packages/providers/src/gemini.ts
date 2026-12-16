@@ -215,7 +215,12 @@ export class GeminiPilot implements Pilot {
     let blockReason: string | undefined;
     let seq = 0;
     let n = 0;
+    let first = false;
     for await (const chunk of stream) {
+      if (!first && chunk.candidates?.[0]?.content?.parts?.length) {
+        first = true;
+        yield { type: "first_token" };
+      }
       if (chunk.usageMetadata) usage = chunk.usageMetadata as never;
       if (chunk.promptFeedback?.blockReason) blockReason = String(chunk.promptFeedback.blockReason);
       const cand = chunk.candidates?.[0];
