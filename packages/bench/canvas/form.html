@@ -15,7 +15,7 @@
 </main>
 <script>
 const p = params();
-__state = { submitted: null, attempts: 0, country: "" };
+__state = persistent({ submitted: null, attempts: 0, country: "" });
 const countries = ["Brazil", "Canada", "China", "France", "Germany", "India", "Japan", "Kenya", "Mexico", "Spain", "United Kingdom", "United States"];
 $("#country-slot").append(...makeSelect("country", "Country", countries, "", (v) => (__state.country = v)));
 if (p.variant === "fix") { $("#name").value = "Ken Sato"; $("#email").value = "ken@"; $("#msg").value = "Please call me back."; }

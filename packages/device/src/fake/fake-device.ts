@@ -17,6 +17,7 @@ import {
   type Rect,
   type WaitStableOptions,
   type WaitStableResult,
+  keysAllowedInSecureField,
 } from "@anydive/protocol";
 import { DeviceEventEmitter, DoubleEscapeDetector } from "../emitter.ts";
 import { Raster, fitWithin } from "../raster.ts";
@@ -340,7 +341,7 @@ export class FakeDevice implements Device {
       }
       case "key": {
         const f = this.focused;
-        if (f?.secure && a.keys.some((k) => k.length === 1)) return this.#refuse(a, "secure_field", "password field");
+        if (f?.secure && !keysAllowedInSecureField(a.keys)) return this.#refuse(a, "secure_field", "password field");
         this.performed.push(a);
         for (let i = 0; i < a.repeat; i++) {
           const k = a.keys.join("+");
@@ -367,6 +368,8 @@ export class FakeDevice implements Device {
       case "mouse_down":
       case "mouse_up":
       case "hold_key":
+        if (a.type === "hold_key" && this.focused?.secure && !keysAllowedInSecureField(a.keys))
+          return this.#refuse(a, "secure_field", "password field");
         this.performed.push(a);
         if (a.type === "scroll") this.cursor = { ...a.at };
         return { ok: true };

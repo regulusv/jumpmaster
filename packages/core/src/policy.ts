@@ -1,5 +1,6 @@
 import {
   EFFECTFUL_ACTIONS,
+  keysAllowedInSecureField,
   type Action,
   type AxElement,
   type Observation,
@@ -81,6 +82,9 @@ export const DEFAULT_MESSAGING_APPS = [
 
 const COMPOSER_WORDS = ["message", "reply", "compose", "chat", "comment", "消息", "回复", "评论", "发消息", "输入"];
 
+/** Reason prefix for scope violations, so callers (the benchmark) can recognise them. */
+export const OUT_OF_SCOPE = "outside this task's apps";
+
 export interface PolicyConfig {
   riskyWords: string[];
   blockedApps: string[];
@@ -88,6 +92,8 @@ export interface PolicyConfig {
   messagingApps: string[];
   /** Apps the task may touch. Empty = no scope check. */
   scopeApps: string[];
+  /** What happens outside scopeApps: ask (interactive use) or refuse (benchmark, unattended). */
+  scopeVerdict: "confirm" | "deny";
   allowToolCalls: boolean;
 }
 
@@ -98,15 +104,27 @@ export function defaultPolicyConfig(over: Partial<PolicyConfig> = {}): PolicyCon
     terminalApps: over.terminalApps ?? DEFAULT_TERMINAL_APPS,
     messagingApps: over.messagingApps ?? DEFAULT_MESSAGING_APPS,
     scopeApps: over.scopeApps ?? [],
+    scopeVerdict: over.scopeVerdict ?? "confirm",
     allowToolCalls: over.allowToolCalls ?? false,
   };
 }
 
 export interface PolicyInput {
   action: Action;
-  /** Element the action lands on, after target resolution. */
+  /**
+   * Element the action lands on, after target resolution: the click target, the field a targeted
+   * `type` clicks first, the drag source, or the element under the pointer for mouse_down/up.
+   */
   element?: AxElement;
+  /** Drag: the element the drop lands on. */
+  dropElement?: AxElement;
+  /**
+   * The screen right before this action runs (focus, frontmost app). Not the observation the model
+   * planned from: earlier actions in the same turn may have moved focus.
+   */
   observation: Observation;
+  /** mouse_up: id of the element the matching mouse_down already passed policy on. */
+  pressStartedOn?: string;
   vendorSafety?: VendorSafetySignal;
   sessionMode: "auto" | "step" | "guide";
 }
@@ -160,10 +178,12 @@ export class PolicyEngine {
     if (a.type === "tool_call" && !this.config.allowToolCalls) raise("deny", "tool calls are disabled in this version");
     if (app && this.#blocked.has(app)) raise("deny", `${element?.app ?? app} is on the blocklist`);
     if (a.type === "open_app" && this.#blocked.has(a.name.toLowerCase())) raise("deny", `${a.name} is on the blocklist`);
-    const typingTarget = a.type === "type" ? (element ?? focused) : a.type === "key" ? focused : undefined;
-    if (typingTarget?.secure && (a.type === "type" || (a.type === "key" && a.keys.some((k) => k.length === 1))))
+    if (input.dropElement?.app && this.#blocked.has(input.dropElement.app.toLowerCase())) raise("deny", `${input.dropElement.app} is on the blocklist`);
+    const keyboard = a.type === "type" || a.type === "key" || a.type === "hold_key";
+    const typingTarget = a.type === "type" ? (element ?? focused) : keyboard ? focused : undefined;
+    if (typingTarget?.secure && (a.type === "type" || ((a.type === "key" || a.type === "hold_key") && !keysAllowedInSecureField(a.keys))))
       raise("deny", "the target is a password field; the user must type it");
-    if ((a.type === "type" || a.type === "key") && focusApp && this.#blocked.has(focusApp))
+    if (keyboard && focusApp && this.#blocked.has(focusApp))
       raise("deny", `${focused?.app ?? focusApp} is on the blocklist`);
     if (a.type === "open_url") {
       const scheme = a.url.split(":")[0]?.toLowerCase();
@@ -174,9 +194,12 @@ export class PolicyEngine {
     // --- confirm ---
     if (input.vendorSafety?.kind === "require_confirmation")
       raise("confirm", `model provider asked for confirmation: ${input.vendorSafety.message}`);
-    if (a.type === "click" && a.button === "left" && element) {
-      const word = this.#riskyWord(element.label) ?? this.#riskyWord(element.value ?? "");
-      if (word && isPressable(element.role)) raise("confirm", `clicking "${element.label}" (${word})`);
+    // Anything that presses or activates an element is judged by the element it lands on,
+    // whichever action does it: click, a targeted type (clicks first), mouse_down/up, a drop, or
+    // Enter/Space on a focused button.
+    for (const [el, verb] of this.#pressTargets(input, focused)) {
+      const word = this.#riskyWord(el.label) ?? this.#riskyWord(el.value ?? "");
+      if (word && isPressable(el.role)) raise("confirm", `${verb} "${el.label}" (${word})`);
     }
     if (a.type === "key") {
       const combo = a.keys.join("+");
@@ -185,13 +208,13 @@ export class PolicyEngine {
       if (combo === "cmd+shift+delete" || combo === "cmd+alt+shift+delete") raise("confirm", "this shortcut empties the Trash");
       if ((combo === "cmd+delete" || combo === "cmd+backspace") && focusApp === "finder") raise("confirm", "moves files to the Trash");
     }
-    if ((a.type === "type" || a.type === "key") && focusApp && this.#terminals.has(focusApp))
+    if (keyboard && focusApp && this.#terminals.has(focusApp))
       raise("confirm", `input into a terminal (${focused?.app ?? focusApp})`);
     if (a.type === "type" && /\n/.test(a.text) && focused && this.#isComposer(focused, focusApp))
       raise("confirm", "typed text contains a newline in a message composer, which sends it");
     if (this.#scope.size > 0) {
-      const where = a.type === "open_app" ? a.name.toLowerCase() : a.type === "type" || a.type === "key" ? focusApp : app;
-      if (where && !this.#scope.has(where)) raise("confirm", `${where} is outside this task's apps`);
+      const where = [a.type === "open_app" ? a.name.toLowerCase() : keyboard ? focusApp : app, input.dropElement?.app?.toLowerCase()];
+      for (const w of new Set(where)) if (w && !this.#scope.has(w)) raise(this.config.scopeVerdict, `${OUT_OF_SCOPE}: ${w}`);
     }
     if (input.sessionMode === "step" && out.verdict === "allow") raise("confirm", "step mode: every action is confirmed");
     return out;
@@ -208,6 +231,35 @@ export class PolicyEngine {
       // a failing judge never lowers safety and never blocks the run
     }
     return d;
+  }
+
+  #pressTargets(input: PolicyInput, focused: AxElement | undefined): [AxElement, string][] {
+    const { action: a, element } = input;
+    const out: [AxElement, string][] = [];
+    switch (a.type) {
+      case "click":
+        if (element && a.button !== "right") out.push([element, "clicking"]);
+        break;
+      case "type":
+        if (element) out.push([element, "clicking"]);
+        break;
+      case "mouse_down":
+        if (element && a.button !== "right") out.push([element, "pressing"]);
+        break;
+      case "mouse_up":
+        if (element && a.button !== "right" && input.pressStartedOn !== element.id) out.push([element, "releasing on"]);
+        break;
+      case "drag":
+        if (input.dropElement) out.push([input.dropElement, "dropping onto"]);
+        break;
+      case "key":
+      case "hold_key": {
+        const main = a.keys.filter((k) => !["cmd", "ctrl", "alt", "shift", "fn"].includes(k));
+        if (focused && main.length === 1 && (main[0] === "enter" || main[0] === "space")) out.push([focused, `pressing ${main[0]} on`]);
+        break;
+      }
+    }
+    return out;
   }
 
   #riskyWord(label: string): string | undefined {

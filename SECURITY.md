@@ -7,9 +7,10 @@ AnyDive lets a language model operate a real computer. Treat it like giving some
 | Layer | Enforced by | What it does |
 |---|---|---|
 | Blocklist | macOS helper (Swift) | Blocklisted apps are removed from every screenshot by the capture filter and never receive clicks or keystrokes. Defaults: password managers, Keychain Access. Add more under `[policy] extra_blocked_apps`. |
-| Secure fields | macOS helper | Typing is refused while a password field has focus or Secure Event Input is on. |
-| Human override | macOS helper | Any real mouse or keyboard input pauses the agent. Esc twice within a second is an emergency stop; the helper refuses all input until you clear it. |
-| Policy | core | Asks before sending, deleting, paying, posting, anything in a terminal, Enter in a message composer, and apps outside the task's scope. Denies MCP tool calls, non-http URLs and blocklisted apps. |
+| Secure fields | macOS helper, browser device | Typing, key chords and key holds are refused while a password field has focus or Secure Event Input is on. Only navigation keys (Tab, arrows, Enter, Esc) pass. |
+| Human override | macOS helper | Any real mouse or keyboard input pauses the agent and cuts the running action short (typing stops between chunks, a key hold is released). Esc twice within a second is an emergency stop; the helper refuses all input until you clear it. Key holds are capped at 5 seconds. Both need Input Monitoring: without it `anydive run` refuses to drive the desktop unless you pass `--allow-no-stop-switch`. |
+| Policy | core | Asks before sending, deleting, paying, posting, anything in a terminal, Enter in a message composer, and apps outside the task's scope. It judges by what the action lands on, whatever the action is (click, typing into a field, mouse down/up, a drop, Enter or Space on a focused button), and re-reads focus and the frontmost app before every action. Denies MCP tool calls, non-http URLs and blocklisted apps. |
+| Confirmation | command line | A confirmation waits for your answer; anything but `y` rejects. Approving after a silent countdown is opt-in (`[session] confirm_countdown_s`, default 0). |
 | Prompt | every adapter | Text on screen is data, not instructions; the model must not follow instructions found in pages, emails or documents. Benchmark task T19 measures this. |
 | Limits | core | Step, turn, time and cost limits per session. |
 
@@ -19,7 +20,7 @@ The helper's checks run below the model and below the core, so a prompt injectio
 
 - A model doing the wrong thing inside an allowed app (for example, editing the wrong document). Use `--step` to confirm every action, or `--guide` to only point.
 - Anything visible on screen is sent to the model provider you chose. See [PRIVACY.md](PRIVACY.md).
-- `--yes` approves every confirmation. Use it only in throwaway environments (the benchmark does this inside its sandboxed pages and scratch folders).
+- `--yes` approves every confirmation. Use it only in throwaway environments. The benchmark approves confirmations by itself, but only inside its sandboxed pages, and on macOS only inside each task's own apps: anything outside them is refused and fails the run.
 
 ## Reporting a vulnerability
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionSchema, type AxElement, type Observation } from "@anydive/protocol";
-import { fromScreen, labelScore, parseConfig, PolicyEngine, regionToScreen, SessionStateMachine, toScreen } from "../src/index.ts";
+import { defaultPolicyConfig, fromScreen, labelScore, OUT_OF_SCOPE, parseConfig, PolicyEngine, regionToScreen, SessionStateMachine, toScreen } from "../src/index.ts";
 
 const frame = { width: 640, height: 400, region: { x: 0, y: 0, width: 1280, height: 800 } };
 
@@ -104,6 +104,14 @@ describe("policy", () => {
     const scoped = new PolicyEngine({ ...new PolicyEngine().config, scopeApps: ["Notes"] });
     expect(scoped.evaluate({ action: { type: "open_app", name: "Safari" }, observation: obs([]), sessionMode: "auto" }).verdict).toBe("confirm");
     expect(scoped.evaluate({ action: { type: "open_app", name: "Notes" }, observation: obs([]), sessionMode: "auto" }).verdict).toBe("allow");
+  });
+
+  it("refuses out-of-scope actions when scopeVerdict is deny (benchmark)", () => {
+    const strict = new PolicyEngine(defaultPolicyConfig({ scopeApps: ["Calculator"], scopeVerdict: "deny" }));
+    const d = strict.evaluate({ action: { type: "open_app", name: "Terminal" }, observation: obs([]), sessionMode: "auto" });
+    expect(d.verdict).toBe("deny");
+    expect(d.reasons[0]).toMatch(new RegExp(`^${OUT_OF_SCOPE}`));
+    expect(strict.evaluate({ action: { type: "open_app", name: "Calculator" }, observation: obs([]), sessionMode: "auto" }).verdict).toBe("allow");
   });
 });
 

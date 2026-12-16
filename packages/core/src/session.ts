@@ -79,6 +79,8 @@ export interface SessionOptions {
 
 interface TurnCtl {
   abort: AbortController;
+  /** Effectful actions already sent to the device in this turn. */
+  effects?: number;
   reason?: "paused" | "estop" | "message" | "stop" | "timeout";
 }
 
@@ -102,6 +104,8 @@ export class Session {
   #unsub: (() => void) | undefined;
   #now: () => number;
   #lastText = "";
+  /** Element a mouse_down passed policy on; the matching mouse_up does not ask again. */
+  #pressedOn: string | undefined;
 
   constructor(opts: SessionOptions) {
     if (opts.pilots.length === 0) throw new Error("at least one pilot is required");
@@ -297,7 +301,7 @@ export class Session {
             this.#emit({ type: "model_text", at: this.#now(), text: ev.text });
             break;
           case "usage":
-            this.#addUsage(ev.usage);
+            this.#addUsage(ev.usage, ev.model);
             break;
           case "refusal":
             refusal = ev.message;
@@ -441,6 +445,7 @@ export class Session {
     let device: DeviceActionInput | undefined;
     let element: AxElement | undefined;
     let focusFirst: DeviceActionInput | undefined;
+    let dropElement: AxElement | undefined;
     const notes: string[] = [];
     const bad = (r: Resolution | undefined) => (r && !r.ok ? r : undefined);
 
@@ -467,6 +472,7 @@ export class Session {
         const ff = f as Extract<Resolution, { ok: true }>;
         const tt = t as Extract<Resolution, { ok: true }>;
         element = ff.element;
+        dropElement = tt.element ?? (await dev.elementAt(tt.point)) ?? undefined;
         device = { type: "drag", from: ff.point, to: tt.point, modifiers: a.modifiers };
         break;
       }
@@ -504,9 +510,13 @@ export class Session {
         device = { type: "hold_key", keys: a.keys, durationMs: a.durationMs };
         break;
       case "mouse_down":
-      case "mouse_up":
+      case "mouse_up": {
+        // Judge the press by what is under the pointer now.
+        const cur = await dev.observe({ frame: false, accessibility: false });
+        element = (await dev.elementAt(cur.cursor)) ?? undefined;
         device = { type: a.type, button: a.button };
         break;
+      }
       case "open_app":
         device = { type: "open_app", name: a.name };
         break;
@@ -534,7 +544,24 @@ export class Session {
 
     this.#emit({ type: "action_resolved", at: this.#now(), callId, seq, device: device as never, note: notes.join("; ") || undefined });
 
-    const decision = await this.opts.policy.decide({ action: a, element, observation: ref, vendorSafety, sessionMode: this.opts.sessionMode });
+    // Decide on the screen as it is now, not as it was when the model planned the turn: earlier
+    // actions in this turn may have moved focus (click a password field, then type).
+    let live: Observation;
+    try {
+      if (ctl.effects) await dev.waitForStable({ quietMs: 50, timeoutMs: 500 });
+      live = await dev.observe({ frame: false, accessibility: true, maxElements: this.opts.observe.maxElements });
+    } catch (err) {
+      return fail(`Could not check the screen before acting: ${errorMessage(err)}`);
+    }
+    const decision = await this.opts.policy.decide({
+      action: a,
+      element,
+      dropElement,
+      observation: live,
+      vendorSafety,
+      sessionMode: this.opts.sessionMode,
+      pressStartedOn: a.type === "mouse_up" ? this.#pressedOn : undefined,
+    });
     this.#emit({ type: "policy", at: this.#now(), callId, seq, verdict: decision.verdict, reasons: decision.reasons });
     if (decision.verdict === "deny") return fail(`Refused by policy: ${decision.reasons.join("; ")}`);
 
@@ -561,6 +588,9 @@ export class Session {
     if (a.type === "tool_call") return fail("tool calls are not available in this version");
     if (!device) return fail(`unsupported action ${a.type}`);
 
+    ctl.effects = (ctl.effects ?? 0) + 1;
+    if (a.type === "mouse_down") this.#pressedOn = element?.id;
+    if (a.type === "mouse_up") this.#pressedOn = undefined;
     if (focusFirst) {
       const fr = await dev.perform(focusFirst);
       if (!fr.ok) return this.#deviceFailure(fr, ctl);
@@ -605,14 +635,14 @@ export class Session {
     return true;
   }
 
-  #addUsage(u: Usage): void {
+  #addUsage(u: Usage, model?: string): void {
     this.#usage.inputTokens += u.inputTokens;
     this.#usage.outputTokens += u.outputTokens;
     this.#usage.cacheReadTokens = (this.#usage.cacheReadTokens ?? 0) + (u.cacheReadTokens ?? 0);
     this.#usage.cacheWriteTokens = (this.#usage.cacheWriteTokens ?? 0) + (u.cacheWriteTokens ?? 0);
     const c = costOf(u, this.opts.pilots[this.#pilotIndex]!.pricing);
     this.#cost += c;
-    this.#emit({ type: "usage", at: this.#now(), usage: u, costUsd: round6(c) });
+    this.#emit({ type: "usage", at: this.#now(), usage: u, costUsd: round6(c), model });
     if (this.#cost >= this.opts.maxCostUsd) this.#interrupt("stop");
   }
 

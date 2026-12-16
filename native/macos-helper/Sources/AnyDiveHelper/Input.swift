@@ -37,23 +37,40 @@ enum Input {
         }
     }
 
+    /// Every function below runs on Host.inputQueue, never on the main thread, and takes `check`,
+    /// which throws on emergency stop or human input. Sleeps go through `nap` so a stop lands
+    /// within ~10 ms; anything pressed is released on the way out.
+    typealias Check = () throws -> Void
+
+    static func nap(_ ms: Int, _ check: Check) throws {
+        var left = max(0, ms)
+        try check()
+        while left > 0 {
+            let step = min(10, left)
+            usleep(useconds_t(step * 1000))
+            left -= step
+            try check()
+        }
+    }
+
     static func move(_ p: CGPoint) {
         post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left))
     }
 
-    static func click(_ p: CGPoint, button: String, count: Int, mods: [String]) {
+    static func click(_ p: CGPoint, button: String, count: Int, mods: [String], check: Check) throws {
         let (b, down, up, _) = buttonTypes(button)
         move(p)
-        usleep(30_000)
+        try nap(30, check)
         for n in 1...max(1, count) {
+            try check()
             for type in [down, up] {
                 let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: b)
                 e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
                 e?.flags = flags(mods)
                 post(e)
-                usleep(15_000)
+                usleep(15_000) // never stop between down and up
             }
-            usleep(40_000)
+            try nap(40, check)
         }
     }
 
@@ -63,26 +80,31 @@ enum Input {
         post(CGEvent(mouseEventSource: source, mouseType: down ? d : u, mouseCursorPosition: p, mouseButton: b))
     }
 
-    static func drag(from: CGPoint, to: CGPoint, durationMs: Int, mods: [String]) {
+    static func drag(from: CGPoint, to: CGPoint, durationMs: Int, mods: [String], check: Check) throws {
         let (b, down, up, dragged) = buttonTypes("left")
         move(from)
-        usleep(50_000)
+        try nap(50, check)
         let d = CGEvent(mouseEventSource: source, mouseType: down, mouseCursorPosition: from, mouseButton: b)
         d?.flags = flags(mods)
         post(d)
-        let steps = max(8, durationMs / 16)
+        var last = from
+        // Always let go of the button, also when stopped halfway (drop where the pointer is).
+        defer {
+            let u = CGEvent(mouseEventSource: source, mouseType: up, mouseCursorPosition: last, mouseButton: b)
+            u?.flags = flags(mods)
+            post(u)
+        }
+        let duration = min(max(1, durationMs), 5_000)
+        let steps = max(8, duration / 16)
         for i in 1...steps {
             let t = Double(i) / Double(steps)
-            let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-            let e = CGEvent(mouseEventSource: source, mouseType: dragged, mouseCursorPosition: p, mouseButton: b)
+            last = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+            let e = CGEvent(mouseEventSource: source, mouseType: dragged, mouseCursorPosition: last, mouseButton: b)
             e?.flags = flags(mods)
             post(e)
-            usleep(useconds_t(max(1, durationMs) * 1000 / steps))
+            try nap(duration / steps, check)
         }
-        usleep(50_000)
-        let u = CGEvent(mouseEventSource: source, mouseType: up, mouseCursorPosition: to, mouseButton: b)
-        u?.flags = flags(mods)
-        post(u)
+        try nap(50, check)
     }
 
     static func scroll(at p: CGPoint, dx: Int, dy: Int, mods: [String]) {
@@ -93,9 +115,11 @@ enum Input {
     }
 
     /// Type Unicode text in small chunks (CGEvent carries at most ~20 UTF-16 units per event).
-    static func type(_ text: String) {
+    /// Stops between chunks on e-stop or human input; what was typed so far stays typed.
+    static func type(_ text: String, check: Check) throws {
         var units = Array(text.utf16)[...]
         while !units.isEmpty {
+            try check()
             let chunk = Array(units.prefix(16))
             units = units.dropFirst(chunk.count)
             for down in [true, false] {
@@ -103,11 +127,11 @@ enum Input {
                 chunk.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: $0.baseAddress) }
                 post(e)
             }
-            usleep(8_000)
+            try nap(8, check)
         }
     }
 
-    static func key(_ keys: [String], repeatCount: Int) throws {
+    static func key(_ keys: [String], repeatCount: Int, check: Check) throws {
         let mods = keys.filter { ["cmd", "ctrl", "alt", "shift", "fn"].contains($0) }
         let main = keys.filter { !mods.contains($0) }
         guard main.count <= 1 else { throw DeviceError(code: "unsupported", message: "one non-modifier key per chord") }
@@ -120,23 +144,31 @@ enum Input {
             code = KEYCODES[mods.last ?? "shift"] ?? CGKeyCode(kVK_Shift)
         }
         for _ in 0..<max(1, repeatCount) {
+            try check()
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
                 e?.flags = flags(mods)
                 post(e)
             }
-            usleep(20_000)
+            try nap(20, check)
         }
     }
 
-    static func holdKey(_ keys: [String], durationMs: Int) throws {
+    /// Longest hold, the same as MAX_HOLD_KEY_MS in packages/protocol/src/actions.ts.
+    static let maxHoldMs = 5_000
+
+    static func holdKey(_ keys: [String], durationMs: Int, check: Check) throws {
+        guard durationMs <= maxHoldMs else {
+            throw DeviceError(code: "unsupported", message: "hold_key is limited to \(maxHoldMs) ms")
+        }
         let codes = try keys.map { k -> CGKeyCode in
             guard let c = KEYCODES[k] else { throw DeviceError(code: "unsupported", message: "unknown key \(k)") }
             return c
         }
         for c in codes { post(CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)) }
-        usleep(useconds_t(durationMs * 1000))
-        for c in codes.reversed() { post(CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: false)) }
+        // Keys always come back up, also when the hold is cut short.
+        defer { for c in codes.reversed() { post(CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: false)) } }
+        try nap(durationMs, check)
     }
 
     /// Canonical key names (packages/protocol/src/keys.ts) -> macOS virtual key codes (ANSI layout).

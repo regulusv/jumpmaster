@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultPolicyConfig, DEFAULT_BLOCKED_APPS, getSecret, PolicyEngine, type Config, type PilotSlot } from "@anydive/core";
 import { BrowserDevice, FakeDevice, findChrome, JsonRpcDevice } from "@anydive/device";
-import { chooseMode, type Device, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@anydive/protocol";
+import { chooseMode, type Device, type DeviceCapabilities, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@anydive/protocol";
 import { ModelRegistry, observeOptionsFor, pilotSlot } from "@anydive/providers";
 import type { BenchModel } from "@anydive/bench";
 
@@ -53,7 +53,9 @@ export async function slotFor(c: ModelCapabilities, o: SlotOptions): Promise<Pil
 }
 
 /** A benchmark entry: one model in one mode. The key is checked up front so a round never half-runs. */
-export async function benchModelFor(c: ModelCapabilities, mode: DrivingMode | "auto", reasoning: ReasoningLevel): Promise<BenchModel> {
+export async function benchModelFor(model: ModelCapabilities, mode: DrivingMode | "auto", reasoning: ReasoningLevel): Promise<BenchModel> {
+  // A leaderboard row must be this model's work alone: no server-side fallback to another model.
+  const c: ModelCapabilities = { ...model, options: { ...model.options, serverFallbacks: false } };
   const chosen = chooseMode(c, mode, { deviceHasAx: true }).mode;
   const apiKey = await requireKey(c);
   return {
@@ -76,6 +78,22 @@ export function policyFrom(config: Config): PolicyEngine {
 }
 
 export type DeviceKind = "macos" | "browser" | "fake";
+
+/**
+ * On the real desktop the human must be able to take over: moving the mouse pauses the agent and
+ * double-Esc stops it. Both need the helper's event tap (Input Monitoring). Returns why a run must
+ * not start, or undefined when it may. The browser and fake devices are sandboxes and always pass.
+ */
+export function stopSwitchProblem(kind: DeviceKind, caps: Pick<DeviceCapabilities, "emergencyStop" | "humanInputDetection">): string | undefined {
+  if (kind !== "macos") return undefined;
+  const missing = [!caps.emergencyStop && "emergency stop (double Esc)", !caps.humanInputDetection && "pause when you touch the mouse or keyboard"].filter(Boolean);
+  if (!missing.length) return undefined;
+  return (
+    `refusing to drive the real desktop without ${missing.join(" and ")}. ` +
+    "Grant Input Monitoring to anydive-helper (System Settings → Privacy & Security → Input Monitoring) and check with `anydive doctor`, " +
+    "or pass --allow-no-stop-switch if you accept that only Ctrl+C in this terminal can stop it."
+  );
+}
 
 export function defaultDeviceKind(config: Config): DeviceKind {
   return config.device.kind ?? (process.platform === "darwin" ? "macos" : "browser");

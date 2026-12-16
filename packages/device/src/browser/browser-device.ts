@@ -20,6 +20,7 @@ import {
   type Point,
   type WaitStableOptions,
   type WaitStableResult,
+  keysAllowedInSecureField,
 } from "@anydive/protocol";
 import { DeviceEventEmitter } from "../emitter.ts";
 import { fitWithin } from "../raster.ts";
@@ -348,13 +349,14 @@ export class BrowserDevice implements Device {
           return { ok: true };
         case "key": {
           const combo = a.keys.map(toPlaywrightKey).join("+");
-          const printable = a.keys.some((x) => x.length === 1 && a.keys.length === 1);
-          if (printable && (await this.page.evaluate(activeIsSecure)))
+          if (!keysAllowedInSecureField(a.keys) && (await this.page.evaluate(activeIsSecure)))
             return { ok: false, code: "secure_field", message: "refusing to type into a password field" };
           for (let i = 0; i < a.repeat; i++) await k.press(combo);
           return { ok: true };
         }
         case "hold_key": {
+          if (!keysAllowedInSecureField(a.keys) && (await this.page.evaluate(activeIsSecure)))
+            return { ok: false, code: "secure_field", message: "refusing to type into a password field" };
           const keys = a.keys.map(toPlaywrightKey);
           for (const x of keys) await k.down(x);
           await new Promise((r) => setTimeout(r, a.durationMs));

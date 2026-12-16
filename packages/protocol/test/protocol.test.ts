@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ActionSchema,
+  DeviceActionSchema,
+  keysAllowedInSecureField,
+  MAX_HOLD_KEY_MS,
   chooseMode,
   describeAction,
   ModelCapabilitiesSchema,
@@ -84,5 +87,23 @@ describe("capabilities and modes", () => {
       actionInterfaces: ["anthropic-computer-toolset"],
     });
     expect(chooseMode(native).mode).toBe("native");
+  });
+});
+
+describe("keyboard safety helpers (review findings 6 and 7)", () => {
+  it("only navigation keys may reach a password field", () => {
+    expect(keysAllowedInSecureField(["tab"])).toBe(true);
+    expect(keysAllowedInSecureField(["shift", "tab"])).toBe(true);
+    expect(keysAllowedInSecureField(["enter"])).toBe(true);
+    expect(keysAllowedInSecureField(["a"])).toBe(false);
+    expect(keysAllowedInSecureField(["shift", "a"])).toBe(false);
+    expect(keysAllowedInSecureField(["cmd", "v"])).toBe(false);
+    expect(keysAllowedInSecureField(["space"])).toBe(false);
+  });
+  it("caps hold_key at a few seconds", () => {
+    expect(MAX_HOLD_KEY_MS).toBeLessThanOrEqual(5_000);
+    expect(ActionSchema.safeParse({ type: "hold_key", keys: ["shift"], durationMs: MAX_HOLD_KEY_MS }).success).toBe(true);
+    expect(ActionSchema.safeParse({ type: "hold_key", keys: ["shift"], durationMs: MAX_HOLD_KEY_MS + 1 }).success).toBe(false);
+    expect(DeviceActionSchema.safeParse({ type: "hold_key", keys: ["shift"], durationMs: 300_000 }).success).toBe(false);
   });
 });

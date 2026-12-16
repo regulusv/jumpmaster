@@ -33,7 +33,7 @@ export type SessionEvent =
   | { type: "policy"; at: number; callId: string; seq: number; verdict: PolicyVerdict; reasons: string[] }
   | { type: "confirmation"; at: number; callId: string; seq: number; approved: boolean; by: string }
   | { type: "action_result"; at: number; callId: string; seq: number; ok: boolean; message?: string; ms: number }
-  | { type: "usage"; at: number; usage: Usage; costUsd?: number }
+  | { type: "usage"; at: number; usage: Usage; costUsd?: number; model?: string }
   | { type: "pilot_fallback"; at: number; from: string; to: string; reason: string }
   | { type: "user_message"; at: number; text: string }
   | { type: "refusal"; at: number; message: string }

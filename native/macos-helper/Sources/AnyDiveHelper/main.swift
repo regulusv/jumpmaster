@@ -151,9 +151,30 @@ final class Host {
         return obs
     }
 
+    /// Synthetic input runs here, one action at a time, off the main thread: the main run loop
+    /// carries the event tap, so double-Esc and pause-on-touch keep working while we type or hold
+    /// a key, and they cut the running action short (Safety.checkInterrupt).
+    let inputQueue = DispatchQueue(label: "dev.anydive.helper.input", qos: .userInitiated)
+    typealias Job = (Input.Check) throws -> Void
+
     func perform(_ a: JSON) async -> [String: Any] {
         do {
-            try await MainActor.run { try self.performSync(a) }
+            // Checks and AppKit/AX work on the main actor; event posting on the input queue.
+            let job = try await MainActor.run { try self.prepare(a) }
+            if let job {
+                let since = nowMs()
+                let safety = self.safety
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    inputQueue.async {
+                        do {
+                            try job { try safety.checkInterrupt(since: since) }
+                            c.resume()
+                        } catch {
+                            c.resume(throwing: error)
+                        }
+                    }
+                }
+            }
             if a["type"]?.string == "open_app" || a["type"]?.string == "open_url" { try await Task.sleep(nanoseconds: 300_000_000) }
             return ["ok": true]
         } catch let e as DeviceError {
@@ -163,8 +184,10 @@ final class Host {
         }
     }
 
+    /// Validates and gates an action. Returns the input work to run on the input queue, or nil
+    /// when the action was done here (open_app, open_url, annotations).
     @MainActor
-    func performSync(_ a: JSON) throws {
+    func prepare(_ a: JSON) throws -> Job? {
         let type = a["type"]?.string ?? ""
         let mods = a["modifiers"]?.strings ?? []
         switch type {
@@ -172,50 +195,64 @@ final class Host {
             guard let p = point(a["at"]) else { throw DeviceError(code: "internal", message: "click needs at") }
             try inBounds(p)
             try safety.gate(effect: "click", at: p, ax: ax)
-            Input.click(p, button: a["button"]?.string ?? "left", count: a["count"]?.int ?? 1, mods: mods)
+            let button = a["button"]?.string ?? "left", count = a["count"]?.int ?? 1
+            return { check in try Input.click(p, button: button, count: count, mods: mods, check: check) }
         case "move":
             guard let p = point(a["at"]) else { throw DeviceError(code: "internal", message: "move needs at") }
             try inBounds(p)
             try safety.gate(effect: "move", at: nil, ax: ax)
-            Input.move(p)
+            return { check in try check(); Input.move(p) }
         case "drag":
             guard let f = point(a["from"]), let t = point(a["to"]) else { throw DeviceError(code: "internal", message: "drag needs from/to") }
             try inBounds(f)
             try inBounds(t)
             try safety.gate(effect: "drag", at: f, ax: ax)
             try safety.gate(effect: "drag", at: t, ax: ax)
-            Input.drag(from: f, to: t, durationMs: a["durationMs"]?.int ?? 300, mods: mods)
+            let duration = a["durationMs"]?.int ?? 300
+            return { check in try Input.drag(from: f, to: t, durationMs: duration, mods: mods, check: check) }
         case "mouse_down", "mouse_up":
             try safety.gate(effect: type, at: CGEvent(source: nil)?.location, ax: ax)
-            Input.mouse(down: type == "mouse_down", button: a["button"]?.string ?? "left")
+            let button = a["button"]?.string ?? "left"
+            return { check in try check(); Input.mouse(down: type == "mouse_down", button: button) }
         case "scroll":
             guard let p = point(a["at"]) else { throw DeviceError(code: "internal", message: "scroll needs at") }
             try inBounds(p)
             try safety.gate(effect: "scroll", at: p, ax: ax)
-            Input.scroll(at: p, dx: a["dx"]?.int ?? 0, dy: a["dy"]?.int ?? 0, mods: mods)
+            let dx = a["dx"]?.int ?? 0, dy = a["dy"]?.int ?? 0
+            return { check in try check(); Input.scroll(at: p, dx: dx, dy: dy, mods: mods) }
         case "type":
             try safety.gate(effect: "type", at: nil, ax: ax)
-            Input.type(a["text"]?.string ?? "")
+            let text = a["text"]?.string ?? ""
+            return { check in try Input.type(text, check: check) }
         case "key":
-            try safety.gate(effect: "key", at: nil, ax: ax)
-            try Input.key(a["keys"]?.strings ?? [], repeatCount: a["repeat"]?.int ?? 1)
+            let keys = a["keys"]?.strings ?? []
+            try safety.gate(effect: "key", at: nil, keys: keys, ax: ax)
+            let n = a["repeat"]?.int ?? 1
+            return { check in try Input.key(keys, repeatCount: n, check: check) }
         case "hold_key":
-            try safety.gate(effect: "key", at: nil, ax: ax)
-            try Input.holdKey(a["keys"]?.strings ?? [], durationMs: a["durationMs"]?.int ?? 0)
+            let keys = a["keys"]?.strings ?? []
+            let ms = a["durationMs"]?.int ?? 0
+            if ms > Input.maxHoldMs { throw DeviceError(code: "unsupported", message: "hold_key is limited to \(Input.maxHoldMs) ms") }
+            try safety.gate(effect: "hold_key", at: nil, keys: keys, ax: ax)
+            return { check in try Input.holdKey(keys, durationMs: ms, check: check) }
         case "open_app":
             try safety.gate(effect: "open_app", at: nil, ax: ax)
             try openApp(a["name"]?.string ?? "")
+            return nil
         case "open_url":
             try safety.gate(effect: "open_url", at: nil, ax: ax)
             guard let s = a["url"]?.string, let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? "") else {
                 throw DeviceError(code: "unsupported", message: "only http(s) URLs can be opened")
             }
             NSWorkspace.shared.open(u)
+            return nil
         case "annotate":
             guard let r = cgRect(a["rect"]) else { throw DeviceError(code: "internal", message: "annotate needs rect") }
             overlay.show(shape: a["shape"]?.string ?? "box", rect: r, text: a["text"]?.string, ttlMs: a["ttlMs"]?.int ?? 3000)
+            return nil
         case "clear_annotations":
             overlay.clear()
+            return nil
         default:
             throw DeviceError(code: "unsupported", message: "unknown action \(type)")
         }

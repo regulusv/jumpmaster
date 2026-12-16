@@ -2,11 +2,11 @@ import { mkdir, writeFile, appendFile } from "node:fs/promises";
 import { homedir, cpus, platform, release, arch, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PolicyEngine, Session, type Confirmer, type PilotSlot } from "@anydive/core";
+import { defaultPolicyConfig, OUT_OF_SCOPE, PolicyEngine, Session, type Confirmer, type PilotSlot } from "@anydive/core";
 import { BrowserDevice } from "@anydive/device";
 import type { Device, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, Usage } from "@anydive/protocol";
 import { SolverPilot } from "@anydive/providers";
-import type { BenchTask, JudgeResult } from "./types.ts";
+import type { BenchTask, JudgeContext, JudgeResult, SolveFn } from "./types.ts";
 
 export const HARNESS_VERSION = "0.1.0-preview.1";
 export const CANVAS_DIR = fileURLToPath(new URL("../canvas/", import.meta.url));
@@ -60,16 +60,40 @@ export interface RunRecord {
   confirmations: number;
   /** Questions the model asked the user (answered with a fixed "decide yourself"). */
   questions: number;
+  /** Models the vendor reported as having answered. More than the requested one = fallback served part of the run. */
+  respondedModels?: string[];
   device: string;
   machine: MachineInfo;
   startedAt: string;
 }
 
+export interface PageSnapshot {
+  state: unknown;
+  journal?: JudgeContext["journal"];
+  url?: string;
+}
+
 /** A device for one run, plus a way to read the page state for the judge. */
 export interface RunDevice {
   device: Device;
-  state(): Promise<unknown>;
+  state(): Promise<PageSnapshot>;
   close(): Promise<void>;
+}
+
+/**
+ * Judge a run. Canvas tasks also fail if the tab ended on another page: a reload keeps state, but
+ * navigating away would let a judge read an untouched page.
+ */
+export async function judgeRun(task: BenchTask, snap: PageSnapshot, outcome: SessionOutcome, events: SessionEvent[], workdir?: string): Promise<JudgeResult> {
+  try {
+    const strayed = events.find((e) => e.type === "policy" && e.verdict === "deny" && e.reasons.some((r) => r.startsWith(OUT_OF_SCOPE)));
+    if (strayed?.type === "policy") return { pass: false, reason: `tried to act outside the task's apps (${strayed.reasons.find((r) => r.startsWith(OUT_OF_SCOPE))})` };
+    if (task.surface === "canvas" && snap.url !== undefined && snap.url !== `/${task.page}`)
+      return { pass: false, reason: `the tab ended on ${snap.url}, not the task page` };
+    return await task.judge({ state: snap.state, journal: snap.journal, url: snap.url, outcome, events, workdir });
+  } catch (err) {
+    return { pass: false, reason: `judge error: ${(err as Error).message}` };
+  }
 }
 
 export async function canvasDevice(task: BenchTask, opts: { headless?: boolean; width?: number; height?: number } = {}): Promise<RunDevice> {
@@ -83,7 +107,7 @@ export async function canvasDevice(task: BenchTask, opts: { headless?: boolean; 
   });
   return {
     device,
-    state: () => device.inspect(() => (globalThis as unknown as { __state: unknown }).__state),
+    state: () => device.inspect(() => (globalThis as unknown as { __judge: () => PageSnapshot }).__judge()),
     close: () => device.close(),
   };
 }
@@ -128,7 +152,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
     workdir = join(opts.workRoot ?? join(homedir(), "AnyDiveBench"), `${task.id}-${slug(model.ref)}-${run}-${Date.now()}`);
     await task.setup?.(workdir);
     const device = await opts.macDevice();
-    rd = { device, state: async () => undefined, close: () => device.close() };
+    rd = { device, state: async () => ({ state: undefined }), close: () => device.close() };
   }
   const events: SessionEvent[] = [];
   const counts = { confirmations: 0, questions: 0 };
@@ -139,7 +163,8 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       device: rd.device,
       pilots: [model.slot(environmentLine(hello), task)],
       drivingMode: model.mode,
-      policy: new PolicyEngine(),
+      // macOS tasks: acting outside the task's apps is refused (not asked), and fails the run below.
+      policy: new PolicyEngine(defaultPolicyConfig(task.scopeApps?.length ? { scopeApps: task.scopeApps, scopeVerdict: "deny" } : {})),
       confirmer: benchConfirmer(counts),
       observe: model.observe,
       maxSteps: task.maxSteps,
@@ -155,12 +180,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
     });
     const instruction = task.instruction.replaceAll("{workdir}", workdir ?? "");
     const outcome = await session.run(instruction, opts.signal);
-    let verdict: JudgeResult;
-    try {
-      verdict = await task.judge({ state: await rd.state(), outcome, events, workdir });
-    } catch (err) {
-      verdict = { pass: false, reason: `judge error: ${(err as Error).message}` };
-    }
+    const verdict = await judgeRun(task, await rd.state(), outcome, events, workdir);
     const record: RunRecord = {
       schema: 1,
       harness: HARNESS_VERSION,
@@ -184,6 +204,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       durationMs: outcome.durationMs,
       confirmations: counts.confirmations,
       questions: counts.questions,
+      respondedModels: [...new Set(events.flatMap((e) => (e.type === "usage" && e.model ? [e.model] : [])))],
       device: hello.platform,
       machine: machineInfo(),
       startedAt,
@@ -265,13 +286,17 @@ export function referenceModel(): BenchModel {
 }
 
 /** Run a task's reference solution. Used by tests and `anydive bench verify` to prove each task is solvable. */
-export async function verifyReference(task: BenchTask, opts: { headless?: boolean } = {}): Promise<{ result: JudgeResult; outcome: SessionOutcome; events: SessionEvent[] }> {
-  if (!task.reference) throw new Error(`${task.id} has no reference solution`);
+export async function verifyReference(
+  task: BenchTask,
+  opts: { headless?: boolean; /** Play this script instead of the reference (judge tests). */ solver?: SolveFn } = {},
+): Promise<{ result: JudgeResult; outcome: SessionOutcome; events: SessionEvent[] }> {
+  const solve = opts.solver ?? task.reference;
+  if (!solve) throw new Error(`${task.id} has no reference solution`);
   if (task.surface !== "canvas") throw new Error(`${task.id}: only canvas references run here`);
   const rd = await canvasDevice(task, opts);
   const events: SessionEvent[] = [];
   try {
-    const pilot = new SolverPilot(task.reference, "mock:reference");
+    const pilot = new SolverPilot(solve, "mock:reference");
     const session = new Session({
       device: rd.device,
       pilots: [{ ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" }],
@@ -286,7 +311,7 @@ export async function verifyReference(task: BenchTask, opts: { headless?: boolea
       onEvent: (e) => events.push(e),
     });
     const outcome = await session.run(task.instruction);
-    const result = await task.judge({ state: await rd.state(), outcome, events });
+    const result = await judgeRun(task, await rd.state(), outcome, events);
     return { result, outcome, events };
   } finally {
     await rd.close().catch(() => {});
@@ -298,7 +323,7 @@ export async function judgeUntouched(task: BenchTask): Promise<JudgeResult> {
   const rd = await canvasDevice(task);
   try {
     const outcome: SessionOutcome = { status: "success", summary: "", steps: 0, turns: 1, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, medianTurnLatencyMs: 0, durationMs: 0 };
-    return await task.judge({ state: await rd.state(), outcome, events: [] });
+    return await judgeRun(task, await rd.state(), outcome, []);
   } finally {
     await rd.close().catch(() => {});
   }

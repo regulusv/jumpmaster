@@ -5,7 +5,7 @@
 <body><header class="app"><h1>Project board</h1></header>
 <main><div class="cols" id="cols"></div></main>
 <script>
-__state = { columns: { "To do": ["Write report", "Design logo", "Update docs"], "In progress": ["Fix login bug"], "Done": ["Set up repo"] } };
+__state = persistent({ columns: { "To do": ["Write report", "Design logo", "Update docs"], "In progress": ["Fix login bug"], "Done": ["Set up repo"] } });
 function render() {
   const root = $("#cols"); root.innerHTML = "";
   for (const [name, cards] of Object.entries(__state.columns)) {

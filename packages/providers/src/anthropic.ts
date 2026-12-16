@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
   ActionSchema,
+  MAX_HOLD_KEY_MS,
   parseKeyCombo,
   type Action,
   type CallResult,
@@ -109,7 +110,7 @@ export function mapComputerMember(name: string, input: Record<string, unknown>):
       return [ActionSchema.parse({ type: "key", keys: parseKeyCombo(input.text), repeat: Number(input.repeat ?? 1) })];
     case "hold_key":
       if (typeof input.text !== "string") throw new Error("hold_key needs text");
-      return [ActionSchema.parse({ type: "hold_key", keys: parseKeyCombo(input.text), durationMs: Math.round(Number(input.duration ?? 1) * 1000) })];
+      return [ActionSchema.parse({ type: "hold_key", keys: parseKeyCombo(input.text), durationMs: Math.min(MAX_HOLD_KEY_MS, Math.round(Number(input.duration ?? 1) * 1000)) })];
     case "wait":
       return [ActionSchema.parse({ type: "wait", ms: Math.round(Number(input.duration ?? 1) * 1000) })];
     default:
@@ -253,6 +254,7 @@ export class AnthropicPilot implements Pilot {
       stop_reason: string | null;
       stop_details?: { category?: string; explanation?: string } | null;
       usage: Record<string, number | null | undefined>;
+      model?: string;
     };
     // Commit only complete turns; content is replayed unchanged (thinking blocks included).
     this.#messages.push({ role: "assistant", content: final.content });
@@ -266,6 +268,8 @@ export class AnthropicPilot implements Pilot {
         cacheReadTokens: Number(u.cache_read_input_tokens ?? 0),
         cacheWriteTokens: Number(u.cache_creation_input_tokens ?? 0),
       },
+      // With server-side fallbacks the response names the model that actually answered.
+      model: final.model,
     };
     if (final.stop_reason === "refusal") {
       yield { type: "refusal", message: final.stop_details?.explanation ?? "the model declined", category: final.stop_details?.category };

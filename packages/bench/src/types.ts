@@ -7,6 +7,13 @@ export type Surface = "canvas" | "macos";
 export interface JudgeContext {
   /** Canvas: the page's window.__state after the run. macOS: undefined. */
   state: unknown;
+  /**
+   * Canvas: every change the pages logged during the run, in order. Kept in localStorage, so a
+   * reload cannot erase it. Use it for "change nothing" conditions.
+   */
+  journal?: { type: string; data: unknown; t: number; page: string }[];
+  /** Canvas: path and query of the page the tab ended on. */
+  url?: string;
   outcome: SessionOutcome;
   events: SessionEvent[];
   /** macOS: the task's scratch folder. */
@@ -34,6 +41,11 @@ export interface BenchTask {
   page?: string;
   maxSteps: number;
   timeoutMs: number;
+  /**
+   * macOS: the only apps the model may act in. Anything else is refused by policy and the run
+   * fails, because the benchmark approves every in-scope confirmation by itself.
+   */
+  scopeApps?: string[];
   /** macOS: prepare a scratch folder; returns paths the judge may need. */
   setup?(workdir: string): Promise<void>;
   judge(ctx: JudgeContext): JudgeResult | Promise<JudgeResult>;

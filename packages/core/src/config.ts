@@ -30,7 +30,8 @@ export const ConfigSchema = z.object({
       max_turns: z.number().int().positive().default(40),
       timeout_s: z.number().positive().default(600),
       max_cost_usd: z.number().positive().optional(),
-      confirm_countdown_s: z.number().min(0).default(5),
+      /** Opt-in: seconds of silence after which a risky action is approved. 0 (default) = always wait for an answer. */
+      confirm_countdown_s: z.number().min(0).default(0),
       auto_resume_s: z.number().min(0).optional(),
     })
     .prefault({}),
@@ -96,7 +97,7 @@ mode = "auto"              # auto | step | guide
 max_steps = 60
 timeout_s = 600
 max_cost_usd = 1.0
-confirm_countdown_s = 5
+# confirm_countdown_s = 0  # 0 = risky actions wait for your answer. N > 0 approves after N silent seconds (opt-in).
 
 [policy]
 extra_blocked_apps = []

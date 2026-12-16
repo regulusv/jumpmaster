@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ModifierSchema } from "./actions.ts";
+import { MAX_HOLD_KEY_MS, ModifierSchema } from "./actions.ts";
 import { PointSchema, RectSchema, type Point } from "./geometry.ts";
 
 /**
@@ -139,7 +139,7 @@ export const DeviceActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("type"), text: z.string() }),
   z.object({ type: z.literal("key"), keys: z.array(z.string()).min(1), repeat: z.number().int().min(1).default(1) }),
-  z.object({ type: z.literal("hold_key"), keys: z.array(z.string()).min(1), durationMs: z.number().int().min(0) }),
+  z.object({ type: z.literal("hold_key"), keys: z.array(z.string()).min(1), durationMs: z.number().int().min(0).max(MAX_HOLD_KEY_MS) }),
   z.object({ type: z.literal("open_app"), name: z.string() }),
   z.object({ type: z.literal("open_url"), url: z.string() }),
   z.object({

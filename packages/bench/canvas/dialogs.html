@@ -8,7 +8,7 @@
 <section class="card"><h2 style="margin-top:0">Editor</h2><div class="editor" id="editor" contenteditable="true" aria-label="Editor">Please review the <span>important</span> changes before Friday. The rollout starts Monday.</div>
 <p class="muted hint">Formatting: ⌘B / Ctrl+B bold, ⌘I / Ctrl+I italic.</p></section></div></main>
 <script>
-__state = { notes: ["Meeting notes", "Grocery list", "Book ideas"], html: "", bold: [], text: "" };
+__state = persistent({ notes: ["Meeting notes", "Grocery list", "Book ideas"], html: "", bold: [], text: "" });
 let menu = null;
 function closeMenu() { if (menu) { menu.parentNode.removeChild(menu); menu = null; } }
 function render() {

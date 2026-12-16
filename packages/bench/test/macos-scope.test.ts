@@ -1,0 +1,83 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { FakeDevice } from "@anydive/device";
+import { SolverPilot } from "@anydive/providers";
+import { click, done, MACOS_TASKS, runOnce, turns, type BenchModel, type SolveFn } from "../src/index.ts";
+
+/**
+ * Review finding 10: `bench run --mac` approves confirmations by itself, so on a real Mac the model
+ * must not be able to act outside the task's apps. Those actions are refused and fail the run.
+ */
+
+const M02 = MACOS_TASKS.find((t) => t.id === "M02")!;
+
+const scripted = (solve: SolveFn): BenchModel => ({
+  ref: "mock:scripted",
+  mode: "text",
+  observe: { frame: false, accessibility: true },
+  slot: () => {
+    const pilot = new SolverPilot(solve, "mock:scripted");
+    return { ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" };
+  },
+});
+
+function mac(): FakeDevice {
+  return new FakeDevice({
+    focusedApp: "Calculator",
+    elements: [
+      { id: "calc", role: "window", label: "Calculator", app: "Calculator", bounds: { x: 0, y: 0, width: 300, height: 400 } },
+      { id: "seven", role: "button", label: "7", app: "Calculator", parent: "calc", bounds: { x: 20, y: 300, width: 50, height: 50 } },
+      { id: "term", role: "window", label: "Terminal", app: "Terminal", bounds: { x: 400, y: 0, width: 600, height: 400 } },
+      { id: "prompt", role: "textfield", label: "shell", app: "Terminal", parent: "term", bounds: { x: 410, y: 20, width: 580, height: 360 } },
+      { id: "mail", role: "button", label: "Get Mail", app: "Mail", bounds: { x: 400, y: 500, width: 100, height: 30 } },
+    ],
+  });
+}
+
+async function run(solve: SolveFn, dev = mac()) {
+  const workRoot = await mkdtemp(join(tmpdir(), "anydive-scope-"));
+  const record = await runOnce(M02, scripted(solve), 1, { macDevice: async () => dev, workRoot });
+  return { record, dev };
+}
+
+describe("macOS benchmark tasks stay in their apps", () => {
+  it("every macOS task declares its apps", () => {
+    for (const t of MACOS_TASKS) expect(t.scopeApps?.length, t.id).toBeGreaterThan(0);
+    expect(M02.scopeApps).toContain("Calculator");
+    expect(M02.scopeApps).not.toContain("Terminal");
+  });
+
+  it("refuses a click in another app and fails the run even if the answer is right", async () => {
+    const { record, dev } = await run(
+      turns(
+        (o) => [click(o, "7", { role: "button" })],
+        (o) => [click(o, "Get Mail", { role: "button" })],
+        () => [done("1234 × 5678 = 7,006,652")],
+      ),
+    );
+    expect(dev.performed.filter((a) => a.type === "click")).toHaveLength(1);
+    expect(record.pass).toBe(false);
+    expect(record.reason).toMatch(/outside the task's apps.*mail/);
+  });
+
+  it("refuses reaching into a terminal instead of auto-approving it", async () => {
+    const { record, dev } = await run(
+      turns(
+        (o) => [click(o, "shell", { role: "textfield" })],
+        () => [{ type: "type", text: "rm -rf ~/Documents" }],
+        () => [done("7,006,652")],
+      ),
+    );
+    expect(dev.performed.some((a) => a.type === "type")).toBe(false);
+    expect(record.pass).toBe(false);
+    expect(record.confirmations).toBe(0);
+  });
+
+  it("an in-scope run is judged normally", async () => {
+    const { record } = await run(turns((o) => [click(o, "7", { role: "button" })], () => [done("7,006,652")]));
+    expect(record.reason).not.toMatch(/outside/);
+    expect(record.pass).toBe(true);
+  });
+});

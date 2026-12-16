@@ -72,8 +72,19 @@ function question(prompt: string, signal: AbortSignal, timeoutMs?: number): Prom
 }
 
 /**
- * Asks before risky actions. With a countdown (confirm_countdown_s > 0) silence approves, like the
- * app's banner; typing n rejects. Without a TTY every confirmation is rejected unless --yes.
+ * How an answer to "Allow?" is read. undefined = the countdown ran out with no input, which
+ * approves only when the user opted into a countdown. Typed input approves only as y/yes.
+ */
+export function answerApproves(answer: string | undefined, countdownMs: number | undefined): boolean {
+  if (answer === undefined) return !!countdownMs && countdownMs > 0;
+  const t = answer.trim().toLowerCase();
+  return t === "y" || t === "yes";
+}
+
+/**
+ * Asks before risky actions and waits for an explicit answer; empty input or anything but y/yes
+ * rejects. Only if the user opted in with confirm_countdown_s > 0 does silence approve after the
+ * countdown. Without a TTY every confirmation is rejected unless --yes.
  */
 export function ttyConfirmer(opts: { yes?: boolean } = {}): Confirmer {
   return {
@@ -89,13 +100,10 @@ export function ttyConfirmer(opts: { yes?: boolean } = {}): Confirmer {
         return false;
       }
       const secs = req.countdownMs ? Math.round(req.countdownMs / 1000) : undefined;
-      const a = await question(secs ? `  Allow? [Y/n] (yes in ${secs}s) ` : "  Allow? [y/N] ", signal, req.countdownMs || undefined);
-      if (a === undefined) {
-        console.log(dim("  approved (countdown)"));
-        return true;
-      }
-      const t = a.trim().toLowerCase();
-      return secs ? t !== "n" && t !== "no" : t === "y" || t === "yes";
+      const a = await question(secs ? `  Allow? [y/N] (auto-yes in ${secs}s, opted in) ` : "  Allow? [y/N] ", signal, req.countdownMs || undefined);
+      const ok = answerApproves(a, req.countdownMs);
+      if (ok && a === undefined) console.log(dim("  approved (countdown you opted into)"));
+      return ok;
     },
     async ask(q: string, signal: AbortSignal): Promise<string | undefined> {
       if (!process.stdin.isTTY) return undefined;

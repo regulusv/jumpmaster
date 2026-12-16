@@ -8,7 +8,7 @@ input[type=range]{width:260px}</style></head>
 <body><header class="app"><h1>Settings</h1><span class="muted" id="saved"></span></header>
 <main><div class="layout"><nav class="tabs" role="tablist" aria-label="Settings sections" id="tabs"></nav><section class="card pane" id="pane" role="tabpanel"></section></div></main>
 <script>
-__state = { tab: "General", toggles: { "Email notifications": true, "Push notifications": true, "Weekly digest": false, "Share usage data": true, "Personalized ads": false, "Launch at login": false }, volume: 70, theme: "System", language: "English" };
+__state = persistent({ tab: "General", toggles: { "Email notifications": true, "Push notifications": true, "Weekly digest": false, "Share usage data": true, "Personalized ads": false, "Launch at login": false }, volume: 70, theme: "System", language: "English" });
 const sections = {
   General: ["Launch at login", "volume", "language"],
   Notifications: ["Email notifications", "Push notifications", "Weekly digest"],

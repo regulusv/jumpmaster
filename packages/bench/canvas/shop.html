@@ -11,8 +11,7 @@ const products = [
   ["French Press", 24.0, "kitchen"], ["Pencil Set", 2.99, "office"], ["Notebook", 4.5, "office"], ["Desk Lamp", 29.0, "office"],
   ["USB-C Cable", 6.99, "tech"], ["Phone Stand", 14.0, "tech"], ["Headphone Case", 11.0, "audio"], ["Water Bottle", 16.0, "kitchen"],
 ].map(([name, price, cat], i) => ({ name, price, cat, featured: i }));
-__state = { cart: {}, query: "", sort: "Featured", checkedOut: false };
-if (p.seed === "cart") __state.cart = { "Coffee Mug": 1, "Notebook": 2 };
+__state = persistent({ cart: p.seed === "cart" ? { "Coffee Mug": 1, "Notebook": 2 } : {}, query: "", sort: "Featured", checkedOut: false });
 $("#sort-slot").append(...makeSelect("sort", "Sort by", ["Featured", "Price: low to high", "Price: high to low"], "Featured", (v) => { __state.sort = v; log("sort", v); render(); }));
 $("#sort-slot").querySelector("label").style.margin = "0";
 $("#q").addEventListener("input", () => { __state.query = $("#q").value; render(); });

@@ -30,6 +30,7 @@ import {
   helperPath,
   MissingKeyError,
   openDevice,
+  stopSwitchProblem,
   policyFrom,
   REPO_ROOT,
   slotFor,
@@ -79,6 +80,7 @@ export async function main(argv: string[]): Promise<number> {
     .option("--guide", "point and explain instead of acting")
     .option("--max-steps <n>", "stop after this many actions", int)
     .option("-y, --yes", "approve every confirmation (careful)")
+    .option("--allow-no-stop-switch", "macOS: run even if the helper can't detect your input or double-Esc (careful)")
     .option("-v, --verbose", "print timings")
     .action(async (words: string[], o) => {
       code = await runCommand(words.join(" "), o, program.opts().config);
@@ -196,6 +198,7 @@ export async function main(argv: string[]): Promise<number> {
       for (const d of dirs) records.push(...parseRecords(await readFile(join(d, "records.jsonl"), "utf8")));
       const reg = buildRegistry(await config(program.opts().config));
       const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])));
+      for (const x of board.excluded) console.error(dim(`left out ${x.count} record(s): ${x.reason}`));
       const md = renderMarkdown(board, o.lang);
       if (o.json) await writeFile(o.json, JSON.stringify(board, null, 2) + "\n");
       if (o.readme) await writeFile(o.readme, spliceReadme(await readFile(o.readme, "utf8"), md));
@@ -232,6 +235,7 @@ interface RunOpts {
   guide?: boolean;
   maxSteps?: number;
   yes?: boolean;
+  allowNoStopSwitch?: boolean;
   verbose?: boolean;
 }
 
@@ -245,6 +249,12 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
   const logger = cfg.log.enabled ? new JsonlLogger(cfg.log.dir ?? join(anydiveHome(), "logs"), `${Date.now()}`) : undefined;
   try {
     const hello = await dev.hello();
+    const stopProblem = stopSwitchProblem(kind, hello.capabilities);
+    if (stopProblem && !o.allowNoStopSwitch) {
+      console.error(red(`✗ ${stopProblem}`));
+      return 2;
+    }
+    if (stopProblem) console.log(yellow(`! running without a stop switch (--allow-no-stop-switch): only Ctrl+C here stops it`));
     const d = hello.displays[0]!;
     const environment = `${hello.platform}, ${d.bounds.width}x${d.bounds.height} screen`;
     const choiceMade = chooseMode(primary, o.mode ?? cfg.pilot.mode, { deviceHasAx: hello.capabilities.accessibilityTree });
@@ -336,11 +346,24 @@ async function benchRun(
       outDir: o.out,
       headless: !o.show,
       signal: ac.signal,
-      macDevice: bin ? () => openDevice(cfg, { kind: "macos" }) : undefined,
+      macDevice: bin
+        ? async () => {
+            // The benchmark never runs on the real desktop without a working stop switch.
+            const dev = await openDevice(cfg, { kind: "macos" });
+            const problem = stopSwitchProblem("macos", (await dev.hello()).capabilities);
+            if (problem) {
+              await dev.close().catch(() => {});
+              throw new Error(problem.replace(/,? or pass --allow-no-stop-switch.*$/, "."));
+            }
+            return dev;
+          }
+        : undefined,
       onRecord: (r) => console.log(`${r.pass ? green("✓") : red("✗")} ${r.model} ${r.task} #${r.run} ${dim(`${r.status} · ${r.steps} steps · $${r.costUsd.toFixed(3)}`)} ${r.pass ? "" : dim(r.reason)}`),
     },
   );
-  const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])));
+  // Local summary of this round. Mock models are listed (unranked) so self-checks show up; the
+  // published board comes from `bench report`, which never lists them.
+  const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])), { runsPerTask: o.runs, includeMock: true });
   await writeFile(join(o.out, "leaderboard.json"), JSON.stringify(board, null, 2) + "\n");
   console.log("\n" + renderMarkdown(board));
   return 0;
@@ -385,7 +408,9 @@ async function doctor(configPath: string): Promise<number> {
         const p = h.permissions;
         p?.screenRecording ? ok("Screen Recording permission") : bad("Screen Recording permission missing (System Settings → Privacy & Security)");
         p?.accessibility ? ok("Accessibility permission") : bad("Accessibility permission missing (System Settings → Privacy & Security)");
-        p?.inputMonitoring ? ok("Input Monitoring permission (human-input pause, double-Esc stop)") : warn("Input Monitoring permission missing: pause-on-touch and double-Esc stop are off");
+        p?.inputMonitoring ? ok("Input Monitoring permission (human-input pause, double-Esc stop)") : bad("Input Monitoring permission missing: no pause-on-touch or double-Esc stop, so `anydive run` refuses the real desktop");
+        const stop = stopSwitchProblem("macos", h.capabilities);
+        if (p?.inputMonitoring && stop) bad(`helper event tap not running: ${stop}`);
         await dev.close();
       } catch (err) {
         bad(`macOS helper failed: ${(err as Error).message}`);

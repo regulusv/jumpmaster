@@ -28,7 +28,8 @@ export type PilotEvent =
   | { type: "action"; callId: string; seq: number; action: Action; safety?: VendorSafetySignal }
   /** Narration or a final answer from the model. */
   | { type: "text"; text: string }
-  | { type: "usage"; usage: Usage }
+  /** `model`: the model the vendor says actually answered (differs from the requested one after a server-side fallback). */
+  | { type: "usage"; usage: Usage; model?: string }
   | { type: "refusal"; message: string; category?: string }
   /** Model output could not be parsed into actions; the core reports this back on the next turn. */
   | { type: "invalid"; callId?: string; message: string }

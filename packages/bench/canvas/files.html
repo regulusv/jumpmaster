@@ -9,11 +9,11 @@
 <div id="namebox" class="row hidden" style="margin-bottom:10px"><input type="text" id="name-input" aria-label="Name" autocomplete="off"><button class="primary" id="name-ok">OK</button><button id="name-cancel">Cancel</button></div>
 <div role="listbox" aria-label="Files" id="list"></div></section></div></main>
 <script>
-__state = { folders: ["Documents", "Photos", "Archive"], files: [
+__state = persistent({ folders: ["Documents", "Photos", "Archive"], files: [
   { name: "draft final v2.txt", folder: "Documents" }, { name: "receipt-march.pdf", folder: "Documents" }, { name: "notes.txt", folder: "Documents" },
   { name: "receipt-april.pdf", folder: "Documents" }, { name: "budget.xlsx", folder: "Documents" }, { name: "receipt-may.pdf", folder: "Documents" },
   { name: "beach.jpg", folder: "Photos" }, { name: "receipt-scan.jpg", folder: "Photos" }, { name: "old-taxes-2023.pdf", folder: "Archive" },
-], current: "Documents" };
+], current: "Documents" });
 let selected = null, naming = null;
 function render() {
   const side = $("#side"); side.innerHTML = "";

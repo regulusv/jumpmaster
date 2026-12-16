@@ -70,10 +70,16 @@ export const KeyActionSchema = z.object({
   repeat: z.number().int().min(1).max(100).default(1),
 });
 
+/**
+ * Longest key hold. Hosts run a hold off their event-handling thread and stop it on human input or
+ * emergency stop, but a short cap keeps the worst case short too. Adapters clamp to it.
+ */
+export const MAX_HOLD_KEY_MS = 5_000;
+
 export const HoldKeyActionSchema = z.object({
   type: z.literal("hold_key"),
   keys: z.array(z.string().min(1)).min(1),
-  durationMs: z.number().int().min(0).max(300_000),
+  durationMs: z.number().int().min(0).max(MAX_HOLD_KEY_MS),
 });
 
 export const WaitActionSchema = z.object({

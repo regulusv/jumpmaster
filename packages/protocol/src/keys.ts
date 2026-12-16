@@ -134,3 +134,15 @@ export function parseKeyCombo(combo: string | readonly string[]): string[] {
 export function isModifier(key: string): key is ModifierKey {
   return (MODIFIER_KEYS as readonly string[]).includes(key);
 }
+
+/** Keys that move focus or submit but never put characters into a field. */
+const FIELD_SAFE_KEYS = new Set(["tab", "escape", "enter", "up", "down", "left", "right", "home", "end", "pageup", "pagedown"]);
+
+/**
+ * Whether a key chord may be sent while a password field has focus. Every host and the policy use
+ * this one rule: only navigation keys pass. Letters, digits, space, paste (cmd+v), backspace and
+ * anything else are refused, whatever the modifiers.
+ */
+export function keysAllowedInSecureField(keys: readonly string[]): boolean {
+  return keys.every((k) => isModifier(k) || FIELD_SAFE_KEYS.has(k));
+}

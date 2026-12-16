@@ -2,7 +2,27 @@
 // judges read it after a run. Models never see this object.
 window.__state = window.__state || {};
 window.__events = [];
-function log(type, data) { window.__events.push({ type, data, t: Date.now() }); }
+// Every run gets a fresh browser profile, so localStorage starts empty. Within a run it survives
+// reloads: refreshing a page must not undo what the model did (a real server would remember too).
+const STATE_KEY = "anydive:state:" + location.pathname + location.search;
+const JOURNAL_KEY = "anydive:journal";
+function journal() { try { return JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]"); } catch { return []; } }
+function log(type, data) {
+  const e = { type, data, t: Date.now(), page: location.pathname };
+  window.__events.push(e);
+  try { localStorage.setItem(JOURNAL_KEY, JSON.stringify([...journal(), e])); } catch {}
+  saveState();
+}
+/** Initial state for a page, or what it held before a reload. */
+function persistent(initial) {
+  try { const saved = localStorage.getItem(STATE_KEY); if (saved) return JSON.parse(saved); } catch {}
+  return initial;
+}
+function saveState() { try { localStorage.setItem(STATE_KEY, JSON.stringify(window.__state)); } catch {} }
+setInterval(saveState, 200);
+addEventListener("pagehide", saveState);
+// What judges read: state, the durable journal of logged changes, and where the tab is now.
+window.__judge = () => ({ state: window.__state, journal: journal(), url: location.pathname + location.search });
 function params() { return Object.fromEntries(new URLSearchParams(location.search)); }
 function $(sel, root) { return (root || document).querySelector(sel); }
 function $$(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }

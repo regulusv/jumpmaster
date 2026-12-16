@@ -9,10 +9,9 @@
 </div></main>
 <script>
 const p = params();
-__state = { items: [] };
-let seq = 0;
 const seeds = { complete: [["Pay rent", false], ["Water plants", false], ["Email landlord", true]], cleanup: [["Buy stamps", true], ["Fix bike", false], ["Return library books", true], ["Plan trip", false], ["Renew passport", true]] };
-for (const [t, d] of seeds[p.seed] || []) __state.items.push({ id: ++seq, text: t, done: d });
+__state = persistent({ items: (seeds[p.seed] || []).map(([t, d], i) => ({ id: i + 1, text: t, done: d })) });
+let seq = Math.max(0, ...__state.items.map((i) => i.id));
 function render() {
   const ul = $("#list"); ul.innerHTML = "";
   for (const it of __state.items) {

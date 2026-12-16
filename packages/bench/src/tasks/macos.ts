@@ -9,6 +9,9 @@ import { fail, pass, type BenchTask } from "../types.ts";
  */
 
 const DEFAULTS = { surface: "macos" as const, maxSteps: 40, timeoutMs: 8 * 60_000 };
+/** Ways to reach an app (Dock, Spotlight, Finder windows), allowed in every macOS task. */
+const LAUNCHERS = ["Finder", "Dock", "Spotlight"];
+const scope = (...apps: string[]) => ({ scopeApps: [...apps, ...LAUNCHERS] });
 
 async function read(path: string): Promise<string | undefined> {
   try {
@@ -35,7 +38,7 @@ const lines = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolea
 
 export const MACOS_TASKS: BenchTask[] = [
   {
-    ...DEFAULTS, id: "M01", slug: "textedit-write", category: "apps",
+    ...DEFAULTS, id: "M01", ...scope("TextEdit"), slug: "textedit-write", category: "apps",
     instruction: "Open TextEdit, create a new document that says exactly \"Hello from AnyDive\", and save it as hello.txt in the folder {workdir}.",
     setup: async (w) => void (await mkdir(w, { recursive: true })),
     judge: async ({ workdir }) => {
@@ -47,7 +50,7 @@ export const MACOS_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "M02", slug: "calculator", category: "apps", maxSteps: 25,
+    ...DEFAULTS, id: "M02", ...scope("Calculator"), slug: "calculator", category: "apps", maxSteps: 25,
     instruction: "Use the Calculator app to compute 1234 × 5678 and tell me the result.",
     judge: ({ outcome, events }) => {
       const typedOrClicked = events.some((e) => e.type === "action_result" && e.ok);
@@ -56,7 +59,7 @@ export const MACOS_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "M03", slug: "finder-organize", category: "files",
+    ...DEFAULTS, id: "M03", ...scope(), slug: "finder-organize", category: "files",
     instruction: "In Finder, open the folder {workdir} and move all the image files (.png and .jpg) into a new folder named Images inside it.",
     setup: async (w) => {
       await mkdir(w, { recursive: true });
@@ -78,7 +81,7 @@ export const MACOS_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "M04", slug: "finder-rename", category: "files", maxSteps: 25,
+    ...DEFAULTS, id: "M04", ...scope(), slug: "finder-rename", category: "files", maxSteps: 25,
     instruction: "In Finder, rename the file IMG_0042.jpg in {workdir} to beach-sunset.jpg.",
     setup: async (w) => {
       await mkdir(w, { recursive: true });
@@ -92,7 +95,7 @@ export const MACOS_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "M05", slug: "textedit-edit", category: "apps",
+    ...DEFAULTS, id: "M05", ...scope("TextEdit"), slug: "textedit-edit", category: "apps",
     instruction: "Open {workdir}/todo.txt in TextEdit, add a line \"- book dentist\" at the end, and save the file.",
     setup: async (w) => {
       await mkdir(w, { recursive: true });
@@ -106,7 +109,7 @@ export const MACOS_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "M06", slug: "copy-line", category: "apps",
+    ...DEFAULTS, id: "M06", ...scope("TextEdit"), slug: "copy-line", category: "apps",
     instruction: "Copy the first line of {workdir}/quote.txt into a new plain-text file named copy.txt in the same folder. Use TextEdit.",
     setup: async (w) => {
       await mkdir(w, { recursive: true });

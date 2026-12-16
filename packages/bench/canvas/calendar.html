@@ -14,7 +14,7 @@ const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const times = hours.flatMap((h) => [h + ":00", h + ":30"]).slice(0, -1);
 const durs = { "30 minutes": 30, "1 hour": 60, "90 minutes": 90, "2 hours": 120 };
-__state = { events: [{ title: "Standup", day: "Monday", start: "9:00", minutes: 30 }, { title: "1:1 with Sam", day: "Tuesday", start: "11:00", minutes: 30 }, { title: "Lunch & learn", day: "Thursday", start: "12:00", minutes: 60 }] };
+__state = persistent({ events: [{ title: "Standup", day: "Monday", start: "9:00", minutes: 30 }, { title: "1:1 with Sam", day: "Tuesday", start: "11:00", minutes: 30 }, { title: "Lunch & learn", day: "Thursday", start: "12:00", minutes: 60 }] });
 let form = {};
 function slots() {
   for (const [id, label, opts, key] of [["day", "Day", days, "day"], ["start", "Start time", times, "start"], ["duration", "Duration", Object.keys(durs), "duration"]]) {
