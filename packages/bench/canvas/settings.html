@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Settings</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.layout{display:flex;gap:16px}.tabs{display:flex;flex-direction:column;width:180px;gap:4px}.tabs button{text-align:left;border:none;background:none}.tabs button[aria-selected=true]{background:#e8f0fe;font-weight:600}
 .pane{width:560px}.setting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #eee}
 .switch{width:44px;height:24px;border-radius:12px;border:none;background:#c7c7cc;position:relative;padding:0}.switch[aria-checked=true]{background:#30a14e}
@@ -8,7 +8,8 @@ input[type=range]{width:260px}</style></head>
 <body><header class="app"><h1>Settings</h1><span class="muted" id="saved"></span></header>
 <main><div class="layout"><nav class="tabs" role="tablist" aria-label="Settings sections" id="tabs"></nav><section class="card pane" id="pane" role="tabpanel"></section></div></main>
 <script>
-__state = persistent({ tab: "General", toggles: { "Email notifications": true, "Push notifications": true, "Weekly digest": false, "Share usage data": true, "Personalized ads": false, "Launch at login": false }, volume: 70, theme: "System", language: "English" });
+const V = AnyDiveVariants.forPage("T09").page;
+__state = persistent({ tab: "General", toggles: V.toggles || { "Email notifications": true, "Push notifications": true, "Weekly digest": false, "Share usage data": true, "Personalized ads": false, "Launch at login": false }, volume: V.volume, theme: V.theme, language: "English" });
 const sections = {
   General: ["Launch at login", "volume", "language"],
   Notifications: ["Email notifications", "Push notifications", "Weekly digest"],

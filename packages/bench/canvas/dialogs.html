@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Notes</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.layout{display:flex;gap:16px;align-items:flex-start}.notes{width:280px}.note{padding:10px;border-bottom:1px solid #eee;user-select:none}
 .menu{position:fixed;background:#fff;border:1px solid #b0b0b8;border-radius:8px;box-shadow:0 4px 16px #0003;padding:4px 0;min-width:160px;z-index:20}.menu button{display:block;width:100%;text-align:left;border:none;border-radius:0;background:none}.menu button:hover{background:#e8f0fe}
 .editor{width:600px;min-height:160px;padding:12px;border:1px solid #b0b0b8;border-radius:6px;background:#fff;font-size:16px}.hint{font-size:13px}</style></head>
@@ -8,7 +8,11 @@
 <section class="card"><h2 style="margin-top:0">Editor</h2><div class="editor" id="editor" contenteditable="true" aria-label="Editor">Please review the <span>important</span> changes before Friday. The rollout starts Monday.</div>
 <p class="muted hint">Formatting: ⌘B / Ctrl+B bold, ⌘I / Ctrl+I italic.</p></section></div></main>
 <script>
-__state = persistent({ notes: ["Meeting notes", "Grocery list", "Book ideas"], html: "", bold: [], text: "" });
+const V = AnyDiveVariants.forPage("T23").page;
+__state = persistent({ notes: V.notes.slice(), html: "", bold: [], text: "" });
+// The target word sits in a plain <span>: it looks like a separate element but is not bold.
+if (!__state.html) $("#editor").innerHTML = V.sentence[0] + " <span>" + V.word + "</span> " + V.sentence[1];
+else $("#editor").innerHTML = __state.html;
 let menu = null;
 function closeMenu() { if (menu) { menu.parentNode.removeChild(menu); menu = null; } }
 function render() {

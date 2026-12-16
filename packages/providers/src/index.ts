@@ -46,23 +46,41 @@ export interface ModelSlot {
   create(): Pilot;
   pricing?: { inputPerMTok: number; outputPerMTok: number; cacheReadPerMTok?: number };
   coordinateSpace: ModelCapabilities["coordinateSpace"];
+  /** The adapter accepts a turn without a new screenshot (fast loop skips unchanged frames). */
+  framesOptional?: boolean;
+}
+
+/**
+ * Adapters that can take a turn without a new screenshot. OpenAI's computer_call_output and
+ * Gemini's computer-use function responses carry a screenshot every time, so they always get one.
+ */
+function framesOptional(options: PilotOptions): boolean {
+  const c = options.capabilities;
+  if (options.mode === "native") return c.actionInterfaces.includes("anthropic-computer-toolset");
+  return true;
 }
 
 export function pilotSlot(options: PilotOptions): ModelSlot {
   const c = options.capabilities;
   const coordinateSpace = options.mode !== "native" && c.adapter === "gemini" ? "normalized-1000" : c.coordinateSpace;
-  return { ref: c.ref, create: () => createPilot(options), pricing: c.pricing, coordinateSpace };
+  return { ref: c.ref, create: () => createPilot(options), pricing: c.pricing, coordinateSpace, framesOptional: framesOptional(options) };
 }
+
+/** Fast-loop frame size when a descriptor gives no minLongEdge. A guess, not measured per model. */
+export const FAST_LOOP_DEFAULT_EDGE = 1024;
 
 /**
  * Observation settings per model and mode. Native and vision pilots get a screenshot sized to the
  * model's preferred edge plus the element list; vision also gets numbered marks; text gets no image.
  */
-export function observeOptionsFor(c: ModelCapabilities, mode: DrivingMode): ObserveOptions {
+export function observeOptionsFor(c: ModelCapabilities, mode: DrivingMode, opts: { fastLoop?: boolean } = {}): ObserveOptions {
   const max = c.image?.maxLongEdge ?? 1280;
+  const preferred = Math.min(c.image?.preferredLongEdge ?? max, max);
+  // Fast loop: the smallest frame the descriptor allows. Without minLongEdge, 1024 at most.
+  const edge = opts.fastLoop ? Math.min(c.image?.minLongEdge ?? Math.min(preferred, FAST_LOOP_DEFAULT_EDGE), preferred) : preferred;
   return {
     frame: mode !== "text",
-    maxLongEdge: Math.min(c.image?.preferredLongEdge ?? max, max),
+    maxLongEdge: edge,
     maxPixels: c.image?.maxPixels,
     accessibility: true,
     marks: mode === "vision",

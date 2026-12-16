@@ -25,6 +25,7 @@ import { fromScreen, regionToScreen } from "./coords.ts";
 import { costOf, type Pricing } from "./cost.ts";
 import type { PolicyEngine } from "./policy.ts";
 import { describeElement, resolveTarget, type Grounder, type Resolution } from "./resolver.ts";
+import { matchReflex, type Reflex } from "./reflex.ts";
 import { SessionStateMachine } from "./state.ts";
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -52,6 +53,13 @@ export interface PilotSlot {
   create(): Pilot;
   pricing?: Pricing;
   coordinateSpace: CoordinateSpace;
+  /** The pilot accepts a turn without a new screenshot (used by the fast loop). */
+  framesOptional?: boolean;
+}
+
+/** Fast loop for modes B-D (spec: at most 3 actions per reply, frames only on change). */
+export interface FastLoopOptions {
+  maxActionsPerTurn: number;
 }
 
 export interface SessionOptions {
@@ -72,6 +80,14 @@ export interface SessionOptions {
   settle?: { quietMs: number; timeoutMs: number };
   /** Resume automatically this long after the last human input. undefined = wait for resume(). */
   autoResumeAfterMs?: number;
+  /**
+   * Fast loop: at most `maxActionsPerTurn` actions per model reply, no new screenshot when the
+   * screen did not change (if the pilot allows), and the rest of a reply is dropped when the screen
+   * stops matching what the model saw. Every action still goes through policy and target checks.
+   */
+  fastLoop?: FastLoopOptions;
+  /** Local reflexes ("scroll down", "copy") run without a model call, through policy. Interactive use only. */
+  reflexes?: boolean;
   onEvent?: (e: SessionEvent) => void;
   onObservation?: (o: Observation, purpose: "turn" | "screenshot" | "zoom") => void;
   now?: () => number;
@@ -106,6 +122,8 @@ export class Session {
   #lastText = "";
   /** Element a mouse_down passed policy on; the matching mouse_up does not ask again. */
   #pressedOn: string | undefined;
+  /** Fast loop: the last frame the model saw, to skip sending an identical one. */
+  #lastSentFrame: string | undefined;
 
   constructor(opts: SessionOptions) {
     if (opts.pilots.length === 0) throw new Error("at least one pilot is required");
@@ -169,6 +187,11 @@ export class Session {
 
     try {
       this.sm.to("planning", "task received");
+      const whole = this.opts.reflexes ? matchReflex(task) : undefined;
+      if (whole) {
+        const r = await this.#runReflex(whole);
+        outcome = r.ok ? { status: "success", summary: `Done locally: ${whole.name}.` } : { status: "failure", summary: r.text };
+      }
       let obs = await this.#observe("turn");
 
       while (!outcome) {
@@ -197,10 +220,34 @@ export class Session {
           break;
         }
         if (this.#pendingMessages.length) {
-          instruction = [instruction, ...this.#pendingMessages.splice(0)].filter(Boolean).join("\n");
+          const messages = this.#pendingMessages.splice(0);
+          const forModel: string[] = [];
+          for (const m of messages) {
+            const reflex = this.opts.reflexes ? matchReflex(m) : undefined;
+            if (!reflex) {
+              forModel.push(m);
+              continue;
+            }
+            const r = await this.#runReflex(reflex);
+            note = [note, r.ok ? `The user asked to ${reflex.name}; that was done without you.` : `The user asked to ${reflex.name}; it did not run (${r.text}).`]
+              .filter(Boolean)
+              .join(" ");
+          }
+          instruction = [instruction, ...forModel].filter(Boolean).join("\n") || undefined;
+          if (!forModel.length && messages.length) obs = await this.#observe("turn");
         }
 
-        const turn = await this.#runTurn({ instruction, observation: obs, results, note });
+        let turnObs = obs;
+        if (this.opts.fastLoop && this.opts.pilots[this.#pilotIndex]!.framesOptional && obs.frame) {
+          // Fast loop: an unchanged screen is not sent again.
+          if (obs.frame.data === this.#lastSentFrame && !results.some((r) => r.image)) {
+            turnObs = { ...obs, frame: undefined };
+            note = [note, "The screen has not changed since your last screenshot."].filter(Boolean).join(" ");
+          }
+        }
+        if (turnObs.frame) this.#lastSentFrame = turnObs.frame.data;
+
+        const turn = await this.#runTurn({ instruction, observation: turnObs, results, note }, obs);
         instruction = undefined;
         note = turn.note;
         results = turn.results;
@@ -252,7 +299,7 @@ export class Session {
 
   /* ------------------------------------------------------------------------------------------ */
 
-  async #runTurn(input: { instruction?: string; observation: Observation; results: CallResult[]; note?: string }): Promise<{
+  async #runTurn(input: { instruction?: string; observation: Observation; results: CallResult[]; note?: string }, full: Observation = input.observation): Promise<{
     results: CallResult[];
     note?: string;
     finished?: { status: SessionOutcome["status"]; summary: string };
@@ -276,7 +323,11 @@ export class Session {
     let sawAction = false;
     let refusal: string | undefined;
     let error: unknown;
-    const ref = input.observation;
+    let actionsRun = 0;
+    let capped = false;
+    const maxActions = this.opts.fastLoop?.maxActionsPerTurn ?? Infinity;
+    // Coordinates and target checks use the full observation; a fast-loop turn may have been sent without the frame.
+    const ref = full;
 
     const record = (callId: string, r: Omit<CallResult, "callId">) => {
       const prev = byCall.get(callId);
@@ -319,7 +370,8 @@ export class Session {
             firstActionAt ??= this.#now();
             this.#emit({ type: "action_proposed", at: this.#now(), callId: ev.callId, seq: ev.seq, action: ev.action });
             if (halted) {
-              record(ev.callId, { ok: false, halted: true, text: "Not executed: an earlier action in this turn failed." });
+              const why = capped ? `the fast loop runs at most ${maxActions} actions per reply. Look at the new screen and continue.` : "an earlier action in this turn failed.";
+              record(ev.callId, { ok: false, halted: true, text: `Not executed: ${why}` });
               break;
             }
             if (ev.action.type === "done") {
@@ -327,6 +379,13 @@ export class Session {
               record(ev.callId, { ok: true, text: "OK" });
               break;
             }
+            if (actionsRun >= maxActions) {
+              record(ev.callId, { ok: false, halted: true, text: `Not executed: the fast loop runs at most ${maxActions} actions per reply. Look at the new screen and continue.` });
+              this.#emit({ type: "action_result", at: this.#now(), callId: ev.callId, seq: ev.seq, ok: false, message: "dropped (fast loop limit)", ms: 0 });
+              halted = capped = true;
+              break;
+            }
+            actionsRun++;
             if (this.sm.state === "planning") this.sm.to("executing");
             const t = this.#now();
             const r = await this.#execute(ev.callId, ev.seq, ev.action, ref, ev.safety, ctl);
@@ -553,6 +612,10 @@ export class Session {
     } catch (err) {
       return fail(`Could not check the screen before acting: ${errorMessage(err)}`);
     }
+    if (this.opts.fastLoop && ctl.effects) {
+      const drift = screenDrift(ref, live, a);
+      if (drift) return fail(`Not executed: ${drift} after your previous action, so the rest of your reply was dropped. Look at the new screen.`);
+    }
     const decision = await this.opts.policy.decide({
       action: a,
       element,
@@ -600,6 +663,30 @@ export class Session {
     const out: Omit<CallResult, "callId"> = { ok: true, text: notes.length ? `OK (${notes.join("; ")})` : "OK" };
     if (acknowledged !== undefined) out.acknowledgedSafety = acknowledged;
     return out;
+  }
+
+  /** Run a local reflex through the normal action path (resolve, policy, confirm, device). */
+  async #runReflex(reflex: Reflex): Promise<{ ok: boolean; text: string }> {
+    this.#emit({ type: "reflex", at: this.#now(), text: reflex.text, name: reflex.name });
+    const ctl: TurnCtl = { abort: new AbortController() };
+    this.#turnCtl = ctl;
+    try {
+      const ref = await this.#observe("turn");
+      if (this.sm.state === "planning") this.sm.to("executing", `reflex: ${reflex.name}`);
+      for (const [seq, action] of reflex.actions.entries()) {
+        const callId = `reflex-${randomUUID().slice(0, 8)}`;
+        this.#emit({ type: "action_proposed", at: this.#now(), callId, seq, action });
+        const t = this.#now();
+        const r = await this.#execute(callId, seq, action, ref, undefined, ctl);
+        if (EFFECTFUL_ACTIONS.has(action.type)) this.#steps++;
+        this.#emit({ type: "action_result", at: this.#now(), callId, seq, ok: r.ok, message: r.text, ms: this.#now() - t });
+        if (!r.ok) return { ok: false, text: r.text };
+      }
+      return { ok: true, text: "OK" };
+    } finally {
+      this.#turnCtl = undefined;
+      if (this.sm.state === "executing") this.sm.to("planning", "reflex done");
+    }
   }
 
   #deviceFailure(res: { code?: string; message?: string }, ctl: TurnCtl): Omit<CallResult, "callId"> {
@@ -730,4 +817,29 @@ const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message.split("\n")[0] ?? e.name;
   return String(e);
+}
+
+/** Element ids an action targets directly. */
+function targetIds(a: Action): string[] {
+  const ts: (Target | undefined)[] = [];
+  if ("target" in a) ts.push(a.target as Target | undefined);
+  if (a.type === "drag") ts.push(a.from, a.to);
+  return ts.flatMap((t) => (t && t.kind === "element" ? [t.id] : []));
+}
+
+/**
+ * Fast loop: has the screen moved away from what the model planned on? Another app in front, or an
+ * element the action names gone or changed. Undefined = still matches.
+ */
+export function screenDrift(planned: Observation, live: Observation, a: Action): string | undefined {
+  const was = planned.focusedApp?.name;
+  const now = live.focusedApp?.name;
+  if (was && now && was !== now) return `${now} came to the front instead of ${was}`;
+  for (const id of targetIds(a)) {
+    const before = planned.elements?.find((e) => e.id === id);
+    const after = live.elements?.find((e) => e.id === id);
+    if (before && !after) return `"${before.label}" is no longer on screen`;
+    if (before && after && (before.role !== after.role || before.label !== after.label)) return `element ${id} is now "${after.label}", not "${before.label}"`;
+  }
+  return undefined;
 }

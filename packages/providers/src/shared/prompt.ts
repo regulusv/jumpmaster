@@ -4,7 +4,7 @@ import type { AxElement, CoordinateSpace, DrivingMode, Frame, Observation } from
  * Model-facing text. Kept byte-stable across turns so vendor prompt caches hit.
  */
 
-export function systemPrompt(opts: { mode: DrivingMode; environment?: string; extra?: string; space?: CoordinateSpace }): string {
+export function systemPrompt(opts: { mode: DrivingMode; environment?: string; extra?: string; space?: CoordinateSpace; fastLoop?: { maxActionsPerTurn: number } }): string {
   const lines = [
     "You operate a computer for the user. You see the screen and act with the mouse and keyboard.",
     opts.environment ? `Environment: ${opts.environment}.` : "",
@@ -33,6 +33,12 @@ export function systemPrompt(opts: { mode: DrivingMode; environment?: string; ex
     lines.push(
       "",
       "You cannot see images. Each turn you get a list of on-screen elements with ids. Act on elements by id. Read text from the element list.",
+    );
+  }
+  if (opts.fastLoop) {
+    lines.push(
+      "",
+      `Fast loop: reply with at most ${opts.fastLoop.maxActionsPerTurn} actions and no narration. Actions after a screen change you did not expect are dropped; you then see the new screen. When the screen has not changed you may get no new screenshot.`,
     );
   }
   if (opts.extra) lines.push("", opts.extra);

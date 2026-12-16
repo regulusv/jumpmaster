@@ -1,17 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shop</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.layout{display:flex;gap:16px;align-items:flex-start}.grid{display:grid;grid-template-columns:repeat(4,200px);gap:12px}.prod{background:#fff;border:1px solid #d2d2d7;border-radius:10px;padding:12px}
 .prod h3{font-size:15px;margin:0 0 4px}.price{font-weight:600;margin-bottom:8px}.cart{width:300px}.line{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid #eee}.line span.n{flex:1}.qty{width:28px;text-align:center}</style></head>
 <body><header class="app"><h1>Corner Shop</h1><input type="search" id="q" placeholder="Search products" aria-label="Search products" autocomplete="off"><span id="sort-slot" class="row"></span></header>
 <main><div class="layout"><div class="grid" id="grid"></div><aside class="card cart" aria-label="Cart"><h2 style="margin-top:0">Cart</h2><div id="lines"></div><p id="total" class="price"></p><button class="primary" id="checkout">Checkout</button></aside></div></main>
 <script>
+const V = AnyDiveVariants.forPage("T12").page;
 const p = params();
-const products = [
-  ["Wireless Headphones", 59.0, "audio"], ["Wired Earbuds", 12.5, "audio"], ["Bluetooth Speaker", 34.99, "audio"], ["Coffee Mug", 8.0, "kitchen"],
-  ["French Press", 24.0, "kitchen"], ["Pencil Set", 2.99, "office"], ["Notebook", 4.5, "office"], ["Desk Lamp", 29.0, "office"],
-  ["USB-C Cable", 6.99, "tech"], ["Phone Stand", 14.0, "tech"], ["Headphone Case", 11.0, "audio"], ["Water Bottle", 16.0, "kitchen"],
-].map(([name, price, cat], i) => ({ name, price, cat, featured: i }));
-__state = persistent({ cart: p.seed === "cart" ? { "Coffee Mug": 1, "Notebook": 2 } : {}, query: "", sort: "Featured", checkedOut: false });
+const products = V.products;
+__state = persistent({ cart: { ...V.cart }, query: "", sort: "Featured", checkedOut: false });
 $("#sort-slot").append(...makeSelect("sort", "Sort by", ["Featured", "Price: low to high", "Price: high to low"], "Featured", (v) => { __state.sort = v; log("sort", v); render(); }));
 $("#sort-slot").querySelector("label").style.margin = "0";
 $("#q").addEventListener("input", () => { __state.query = $("#q").value; render(); });

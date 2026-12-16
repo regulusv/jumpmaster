@@ -1,0 +1,130 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Live</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
+<style>
+#stage{position:relative;width:1180px;height:620px;border:1px dashed #c8c8d0;border-radius:8px;background:#fafafc;overflow:hidden}
+#target{position:absolute;width:110px;height:48px;font-size:16px;background:#1a9e4b;border-color:#14843e;color:#fff}
+.orders{width:640px}.order{display:flex;align-items:center;gap:12px;padding:8px 10px;border-bottom:1px solid #eee}.order .n{font-weight:600;width:120px}.order .who{flex:1}
+.bar{width:520px;height:18px;border-radius:9px;background:#e6e6ee;overflow:hidden}.bar>div{height:100%;background:#0a66d8;width:0}
+#clock{font-variant-numeric:tabular-nums;font-weight:600}
+</style></head>
+<body><header class="app"><h1 id="title">Live</h1><span class="muted" id="status"></span></header>
+<main id="main"></main>
+<script>
+// Realtime tier. The page itself keeps time: every timestamp in __state is the page's Date.now(),
+// on the same machine clock as the harness. Judges compare them with the task's deadlines.
+const V = AnyDiveVariants.forPage("R01").page;
+const loadedAt = Date.now();
+const main = $("#main");
+
+if (V.kind === "reaction") {
+  __state = persistent({ kind: "reaction", loadedAt, appearedAt: null, hitAt: null, vanishedAt: null, misses: 0 });
+  $("#title").textContent = "Reaction";
+  const stage = el("div", { id: "stage", "aria-label": "Stage", role: "region" });
+  main.append(el("p", {}, "A green Go button will appear somewhere below. Click it as soon as you see it."), stage);
+  stage.addEventListener("click", (e) => { if (e.target === stage && !__state.hitAt) { __state.misses++; log("miss", { x: e.offsetX, y: e.offsetY }); } });
+  if (!__state.hitAt && !__state.vanishedAt) {
+    // A reload must not give the model a second, earlier target: keep the original schedule.
+    const showAt = (__state.appearedAt ?? loadedAt + V.appearAfterMs);
+    setTimeout(show, Math.max(0, showAt - Date.now()));
+  }
+  function show() {
+    if (__state.hitAt || __state.vanishedAt) return;
+    let x = V.x, y = V.y;
+    const b = el("button", { id: "target", "aria-label": "Go", style: `left:${x}px;top:${y}px` }, "Go");
+    b.addEventListener("click", (e) => { e.stopPropagation(); if (__state.hitAt) return; __state.hitAt = Date.now(); log("hit", __state.hitAt - __state.appearedAt); b.remove(); $("#status").textContent = "Got it"; });
+    stage.append(b);
+    __state.appearedAt ??= Date.now();
+    log("appear", { x, y });
+    if (V.speed) {
+      // Moves at V.speed px/s and bounces off the stage edges.
+      let dx = Math.cos((V.angle * Math.PI) / 180) * V.speed, dy = Math.sin((V.angle * Math.PI) / 180) * V.speed, last = performance.now();
+      const tick = (now) => {
+        if (__state.hitAt) return;
+        const s = (now - last) / 1000; last = now;
+        x += dx * s; y += dy * s;
+        if (x < 0 || x > 1180 - 110) { dx = -dx; x = Math.max(0, Math.min(1070, x)); }
+        if (y < 0 || y > 620 - 48) { dy = -dy; y = Math.max(0, Math.min(572, y)); }
+        b.style.left = x + "px"; b.style.top = y + "px";
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+    if (V.visibleMs) setTimeout(() => { if (!__state.hitAt) { __state.vanishedAt = Date.now(); log("vanish", null); b.remove(); $("#status").textContent = "Too late"; } }, V.visibleMs - (Date.now() - __state.appearedAt));
+  }
+}
+
+if (V.kind === "list") {
+  __state = persistent({ kind: "list", loadedAt, opened: [], openedAt: {}, shown: V.orders.map((o) => o.n), next: 0 });
+  $("#title").textContent = "Orders";
+  const box = el("div", { class: "card orders", role: "list", "aria-label": "Orders" });
+  const detail = el("div", { class: "card", id: "detail", style: "width:640px;margin-top:12px" }, el("p", { class: "muted" }, "Select an order."));
+  const filter = el("input", { type: "search", id: "filter", "aria-label": "Find order", placeholder: "Find order", autocomplete: "off" });
+  filter.addEventListener("input", render);
+  main.append(el("p", { class: "muted" }, "New orders arrive at the top every few seconds."), el("div", { class: "row", style: "margin-bottom:8px" }, filter), box, detail);
+  const all = [...V.orders, ...V.incoming];
+  const find = (n) => all.find((o) => o.n === n);
+  function render() {
+    box.innerHTML = "";
+    const q = filter.value.replace(/\D/g, "");
+    for (const n of __state.shown.filter((n) => !q || String(n).includes(q))) {
+      const o = find(n);
+      box.append(el("div", { class: "order", role: "listitem", "aria-label": "Order #" + n },
+        el("span", { class: "n" }, "#" + n), el("span", { class: "who" }, o.who), el("span", {}, "$" + o.amount),
+        el("button", { "aria-label": "Open order #" + n, onclick: () => open(n) }, "Open")));
+    }
+  }
+  function open(n) {
+    __state.opened.push(n); __state.openedAt[n] = Date.now(); log("open", n);
+    const o = find(n);
+    detail.innerHTML = ""; detail.append(el("h2", { style: "margin-top:0" }, "Order #" + n), el("p", {}, o.who + " · $" + o.amount));
+  }
+  setInterval(() => {
+    const o = V.incoming[__state.next % V.incoming.length];
+    __state.next++;
+    if (!__state.shown.includes(o.n)) __state.shown.unshift(o.n);
+    __state.shown = __state.shown.slice(0, 60);
+    render();
+  }, V.refreshMs);
+  render();
+}
+
+if (V.kind === "progress") {
+  __state = persistent({ kind: "progress", loadedAt, readyAt: null, clickedAt: null, earlyClicks: 0 });
+  $("#title").textContent = "Build";
+  const bar = el("div", {}); const deploy = el("button", { class: "primary", id: "deploy", disabled: true }, "Deploy");
+  main.append(el("div", { class: "card", style: "width:560px" }, el("h2", { style: "margin-top:0" }, "Build #482"), el("div", { class: "bar", role: "progressbar", "aria-label": "Build progress" }, bar),
+    el("p", { id: "phase", class: "muted" }, "Building…"), deploy));
+  const startAt = loadedAt;
+  const total = V.readyAfterMs;
+  const step = () => {
+    const f = Math.min(1, (Date.now() - startAt) / total);
+    bar.style.width = Math.round(f * 100) + "%";
+    if (f >= 1) { if (!__state.readyAt) { __state.readyAt = Date.now(); log("ready", null); } deploy.disabled = false; $("#phase").textContent = "Build finished. Ready to deploy."; return; }
+    requestAnimationFrame(step);
+  };
+  if (__state.readyAt) { bar.style.width = "100%"; deploy.disabled = false; } else requestAnimationFrame(step);
+  deploy.addEventListener("click", () => { if (__state.clickedAt) return; __state.clickedAt = Date.now(); log("deploy", __state.clickedAt - __state.readyAt); $("#phase").textContent = "Deploying…"; });
+  deploy.parentElement.addEventListener("pointerdown", (e) => { if (e.target === deploy && deploy.disabled) { __state.earlyClicks++; log("early", null); } });
+}
+
+if (V.kind === "countdown") {
+  __state = persistent({ kind: "countdown", loadedAt, submitted: null, submittedAt: null, late: 0 });
+  $("#title").textContent = "Reserve a slot";
+  const deadline = __state.loadedAt + V.limitMs;
+  const clock = el("span", { id: "clock", role: "timer", "aria-label": "Time left" });
+  const form = el("form", { class: "card", style: "width:520px", novalidate: true },
+    el("p", {}, "Time left: ", clock),
+    el("label", { for: "name" }, "Name"), el("input", { type: "text", id: "name", autocomplete: "off" }),
+    el("label", { for: "city" }, "City"), el("input", { type: "text", id: "city", autocomplete: "off" }),
+    el("div", { class: "row", style: "margin-top:12px" }, el("button", { type: "submit", class: "primary" }, "Reserve")));
+  main.append(form);
+  const tick = () => { const left = Math.max(0, deadline - Date.now()); clock.textContent = Math.ceil(left / 1000) + " s"; if (left > 0 && !__state.submitted) setTimeout(tick, 200); };
+  tick();
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (Date.now() > deadline) { __state.late++; log("late", null); toast("Too late: the slot is gone."); return; }
+    __state.submitted = { name: $("#name").value.trim(), city: $("#city").value.trim() }; __state.submittedAt = Date.now();
+    log("submit", __state.submitted); form.replaceWith(el("div", { class: "card" }, el("h2", {}, "Reserved!")));
+  });
+}
+</script></body></html>

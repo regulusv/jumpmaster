@@ -74,6 +74,11 @@ export interface PilotOptions {
   locale?: string;
   /** One line describing the device, e.g. "macOS 26.1, 1512x982 screen". */
   environment?: string;
+  /**
+   * Fast loop (modes B-D): short replies, at most `maxActionsPerTurn` actions, frames only when the
+   * screen changed. The system prompt says so once; it stays byte-stable so caches keep hitting.
+   */
+  fastLoop?: { maxActionsPerTurn: number };
 }
 
 export interface Pilot {

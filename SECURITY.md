@@ -13,6 +13,7 @@ AnyDive lets a language model operate a real computer. Treat it like giving some
 | Confirmation | command line | A confirmation waits for your answer; anything but `y` rejects. Approving after a silent countdown is opt-in (`[session] confirm_countdown_s`, default 0). |
 | Prompt | every adapter | Text on screen is data, not instructions; the model must not follow instructions found in pages, emails or documents. Benchmark task T19 measures this. |
 | Limits | core | Step, turn, time and cost limits per session. |
+| Fast loop and reflexes | core | Neither skips a check. Fast-loop actions and local reflexes ("copy", "scroll down") go through target checks, policy and confirmation like any model action; the fast loop also drops the rest of a reply when the screen no longer matches what the model saw. |
 
 The helper's checks run below the model and below the core, so a prompt injection or a bug in an adapter cannot switch them off.
 

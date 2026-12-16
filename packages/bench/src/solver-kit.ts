@@ -1,5 +1,6 @@
-import type { ActionInput, AxElement, Observation, Target } from "@anydive/protocol";
+import type { ActionInput, AxElement, Observation, Target, TurnInput } from "@anydive/protocol";
 import type { SolveFn } from "./types.ts";
+import type { Variant } from "./variants.ts";
 
 /** Helpers for writing reference solutions against the accessibility summary. */
 
@@ -56,9 +57,14 @@ export const done = (summary = "done"): ActionInput => ({ type: "done", success:
  * A reference solution as a list of turns. Each turn sees a fresh observation.
  * After the last turn the solver reports done.
  */
-export function turns(...steps: ((obs: Observation) => ActionInput[])[]): SolveFn {
-  return (obs, turn) => {
+export function turns(...steps: ((obs: Observation, v: Variant, input?: TurnInput) => ActionInput[])[]): SolveFn {
+  return (obs, turn, v, input) => {
     const step = steps[turn];
-    return step ? step(obs) : "done";
+    return step ? step(obs, v, input) : "done";
   };
 }
+
+export const wait = (ms: number): ActionInput => ({ type: "wait", ms });
+export const scroll = (e: AxElement, direction: "up" | "down", amount: number): ActionInput => ({ type: "scroll", target: at(e), direction, amount });
+/** A regular expression that matches `s` literally. */
+export const lit = (s: string, flags = ""): RegExp => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);

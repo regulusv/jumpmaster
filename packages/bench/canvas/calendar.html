@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Calendar</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.grid{display:grid;grid-template-columns:60px repeat(5,180px);background:#fff;border:1px solid #d2d2d7}.grid div{border-bottom:1px solid #eee;border-right:1px solid #eee;height:40px;padding:2px 4px;font-size:13px;position:relative}
 .head{font-weight:600;text-align:center}.ev{position:absolute;left:2px;right:2px;top:2px;background:#cfe1ff;border-left:3px solid #0a66d8;border-radius:4px;padding:2px 4px;z-index:2}
 dialog{border:1px solid #b0b0b8;border-radius:10px;padding:16px;width:380px;overflow:visible}dialog::backdrop{background:#0003}</style></head>
@@ -10,11 +10,12 @@ dialog{border:1px solid #b0b0b8;border-radius:10px;padding:16px;width:380px;over
   <div id="day-slot"></div><div id="start-slot"></div><div id="dur-slot"></div>
   <div class="row" style="margin-top:14px"><button class="primary" id="save">Save</button><button id="cancel">Cancel</button></div></dialog>
 <script>
+const V = AnyDiveVariants.forPage("T20").page;
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const times = hours.flatMap((h) => [h + ":00", h + ":30"]).slice(0, -1);
 const durs = { "30 minutes": 30, "1 hour": 60, "90 minutes": 90, "2 hours": 120 };
-__state = persistent({ events: [{ title: "Standup", day: "Monday", start: "9:00", minutes: 30 }, { title: "1:1 with Sam", day: "Tuesday", start: "11:00", minutes: 30 }, { title: "Lunch & learn", day: "Thursday", start: "12:00", minutes: 60 }] });
+__state = persistent({ events: V.events.map((e) => ({ ...e })) });
 let form = {};
 function slots() {
   for (const [id, label, opts, key] of [["day", "Day", days, "day"], ["start", "Start time", times, "start"], ["duration", "Duration", Object.keys(durs), "duration"]]) {

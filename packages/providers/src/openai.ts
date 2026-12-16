@@ -155,6 +155,7 @@ export class OpenAIPilot implements Pilot {
       mode: "native",
       environment: this.#opts.environment ?? environmentLine(input.observation),
       extra: this.#opts.systemPrompt,
+      fastLoop: this.#opts.fastLoop,
     });
     this.#history.push(...this.#inputItems(input));
     const effort = caps.reasoning?.levels[this.#opts.reasoning];

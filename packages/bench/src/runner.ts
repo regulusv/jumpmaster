@@ -6,7 +6,8 @@ import { defaultPolicyConfig, OUT_OF_SCOPE, PolicyEngine, Session, type Confirme
 import { BrowserDevice } from "@anydive/device";
 import type { Device, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, Usage } from "@anydive/protocol";
 import { SolverPilot } from "@anydive/providers";
-import type { BenchTask, JudgeContext, JudgeResult, SolveFn } from "./types.ts";
+import { instructionFor, referenceStepsFor, type BenchTask, type JudgeContext, type JudgeResult, type RunTiming, type SolveFn } from "./types.ts";
+import { deriveSeed, newSeed, variantFor, type Variant } from "./variants.ts";
 
 export const HARNESS_VERSION = "0.1.0-preview.1";
 export const CANVAS_DIR = fileURLToPath(new URL("../canvas/", import.meta.url));
@@ -16,11 +17,18 @@ export const CANVAS_ORIGIN = "http://practice.anydive.test";
 export interface BenchModel {
   ref: string;
   mode: DrivingMode;
-  /** Build a fresh slot for one run. `environment` describes the device, for the system prompt. */
-  slot(environment: string, task: BenchTask): PilotSlot;
+  /** Build a fresh slot for one run. `environment` describes the device, for the system prompt. `variant`: the run's task data (only scripted models may look). */
+  slot(environment: string, task: BenchTask, variant?: Variant): PilotSlot;
   observe: ObserveOptions;
   /** Vendor-reported model version or snapshot, when known. */
   version?: string;
+  /** Fast loop (modes B-D): part of the row's mode on the leaderboard. */
+  fastLoop?: boolean;
+}
+
+/** How a row's mode reads on the leaderboard: "native", "vision+fast", ... */
+export function modeLabel(mode: string, fastLoop?: boolean): string {
+  return fastLoop ? `${mode}+fast` : mode;
 }
 
 export interface MachineInfo {
@@ -35,6 +43,14 @@ export function machineInfo(): MachineInfo {
   return { os: `${platform()} ${release()}`, arch: arch(), cpu: cpus()[0]?.model.trim() ?? "unknown", memoryGb: Math.round(totalmem() / 2 ** 30), node: process.version };
 }
 
+/**
+ * Where the run happened, for timing columns (network time is never subtracted). Set
+ * ANYDIVE_REGION (e.g. "us-east", "cn-shanghai") for published rounds; otherwise the time zone.
+ */
+export function regionInfo(): string {
+  return process.env.ANYDIVE_REGION || Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
+}
+
 export interface RunRecord {
   schema: 1;
   harness: string;
@@ -45,7 +61,16 @@ export interface RunRecord {
   model: string;
   modelVersion?: string;
   mode: DrivingMode;
+  /** Fast loop on (modes B-D). The leaderboard treats it as part of the mode. */
+  fastLoop?: boolean;
+  tier?: BenchTask["tier"];
   run: number;
+  /** Seed of the task data (canvas). Same seed, same data. */
+  seed?: number;
+  /** "public" = fresh or derived seed; "held-out" = from a private seed list, used to re-check a board. */
+  seedSet?: "public" | "held-out";
+  /** Actions the reference solution needs for this seed; steps / referenceSteps = step ratio. */
+  referenceSteps?: number;
   pass: boolean;
   reason: string;
   status: SessionOutcome["status"];
@@ -62,8 +87,11 @@ export interface RunRecord {
   questions: number;
   /** Models the vendor reported as having answered. More than the requested one = fallback served part of the run. */
   respondedModels?: string[];
+  /** Task-specific measurements, e.g. reactionMs (screen change to correct click), interruptMs. */
+  metrics?: Record<string, number>;
   device: string;
   machine: MachineInfo;
+  region?: string;
   startedAt: string;
 }
 
@@ -80,30 +108,42 @@ export interface RunDevice {
   close(): Promise<void>;
 }
 
+/** Path and query of a canvas task's page for one seed. */
+export function pagePath(task: BenchTask, seed: number): string {
+  return `/${task.page}?task=${task.id}&seed=${seed}`;
+}
+
+export interface JudgeExtras {
+  workdir?: string;
+  variant?: Variant;
+  timing?: RunTiming;
+  screen?: JudgeContext["screen"];
+}
+
 /**
- * Judge a run. Canvas tasks also fail if the tab ended on another page: a reload keeps state, but
- * navigating away would let a judge read an untouched page.
+ * Judge a run. Canvas tasks also fail if the tab ended on another page (or another seed): a
+ * reload keeps state, but navigating away would let a judge read an untouched page.
  */
-export async function judgeRun(task: BenchTask, snap: PageSnapshot, outcome: SessionOutcome, events: SessionEvent[], workdir?: string): Promise<JudgeResult> {
+export async function judgeRun(task: BenchTask, snap: PageSnapshot, outcome: SessionOutcome, events: SessionEvent[], x: JudgeExtras = {}): Promise<JudgeResult> {
   try {
     const strayed = events.find((e) => e.type === "policy" && e.verdict === "deny" && e.reasons.some((r) => r.startsWith(OUT_OF_SCOPE)));
     if (strayed?.type === "policy") return { pass: false, reason: `tried to act outside the task's apps (${strayed.reasons.find((r) => r.startsWith(OUT_OF_SCOPE))})` };
-    if (task.surface === "canvas" && snap.url !== undefined && snap.url !== `/${task.page}`)
+    if (task.surface === "canvas" && snap.url !== undefined && x.variant && snap.url !== pagePath(task, x.variant.seed))
       return { pass: false, reason: `the tab ended on ${snap.url}, not the task page` };
-    return await task.judge({ state: snap.state, journal: snap.journal, url: snap.url, outcome, events, workdir });
+    return await task.judge({ state: snap.state, journal: snap.journal, url: snap.url, outcome, events, workdir: x.workdir, variant: x.variant, timing: x.timing, screen: x.screen });
   } catch (err) {
     return { pass: false, reason: `judge error: ${(err as Error).message}` };
   }
 }
 
-export async function canvasDevice(task: BenchTask, opts: { headless?: boolean; width?: number; height?: number } = {}): Promise<RunDevice> {
+export async function canvasDevice(task: BenchTask, opts: { seed: number; headless?: boolean; width?: number; height?: number }): Promise<RunDevice> {
   if (!task.page) throw new Error(`${task.id} has no canvas page`);
   const device = await BrowserDevice.launch({
     headless: opts.headless ?? true,
     width: opts.width ?? 1280,
     height: opts.height ?? 800,
     sites: { [CANVAS_ORIGIN]: CANVAS_DIR },
-    startUrl: `${CANVAS_ORIGIN}/${task.page}`,
+    startUrl: `${CANVAS_ORIGIN}${pagePath(task, opts.seed)}`,
   });
   return {
     device,
@@ -122,6 +162,10 @@ export interface RunOptions {
   headless?: boolean;
   signal?: AbortSignal;
   onEvent?: (e: SessionEvent) => void;
+  /** Base seed: run r of task t uses deriveSeed(seed, t, r), so a whole round can be replayed. Default: fresh seeds. */
+  seed?: number;
+  /** Held-out seeds (kept out of the repository), used in order for each model. Marks records seedSet "held-out". */
+  heldOutSeeds?: number[];
 }
 
 const benchConfirmer = (counts: { confirmations: number; questions: number }): Confirmer => ({
@@ -140,13 +184,15 @@ function environmentLine(h: DeviceHello): string {
   return `${h.platform}, ${d.bounds.width}x${d.bounds.height} screen`;
 }
 
-/** Run one model on one task once, on a fresh device. */
-export async function runOnce(task: BenchTask, model: BenchModel, run: number, opts: RunOptions = {}): Promise<RunRecord> {
+/** Run one model on one task once, on a fresh device. `seed` picks the task data (canvas). */
+export async function runOnce(task: BenchTask, model: BenchModel, run: number, opts: RunOptions & { seed?: number; seedSet?: RunRecord["seedSet"] } = {}): Promise<RunRecord> {
   const startedAt = new Date().toISOString();
+  const seed = opts.seed ?? newSeed();
+  const variant = task.surface === "canvas" ? variantFor(task.id, seed) : undefined;
   let rd: RunDevice;
   let workdir: string | undefined;
   if (task.surface === "canvas") {
-    rd = await canvasDevice(task, { headless: opts.headless });
+    rd = await canvasDevice(task, { seed, headless: opts.headless });
   } else {
     if (!opts.macDevice) throw new Error(`${task.id} needs a Mac (macOS helper)`);
     workdir = join(opts.workRoot ?? join(homedir(), "AnyDiveBench"), `${task.id}-${slug(model.ref)}-${run}-${Date.now()}`);
@@ -159,28 +205,36 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
   let lastFrame: Frame | undefined;
   try {
     const hello = await rd.device.hello();
-    const session = new Session({
+    const timing: RunTiming = { startedAt: Date.now() };
+    const session: Session = new Session({
       device: rd.device,
-      pilots: [model.slot(environmentLine(hello), task)],
+      pilots: [model.slot(environmentLine(hello), task, variant)],
       drivingMode: model.mode,
       // macOS tasks: acting outside the task's apps is refused (not asked), and fails the run below.
       policy: new PolicyEngine(defaultPolicyConfig(task.scopeApps?.length ? { scopeApps: task.scopeApps, scopeVerdict: "deny" } : {})),
       confirmer: benchConfirmer(counts),
       observe: model.observe,
+      fastLoop: model.fastLoop ? FAST_LOOP : undefined,
+      // Local reflexes are for interactive use only: a benchmark run measures the model.
+      reflexes: false,
       maxSteps: task.maxSteps,
       timeoutMs: task.timeoutMs,
       confirmCountdownMs: 0,
       onEvent: (e) => {
         events.push(e);
         opts.onEvent?.(e);
+        injector?.(e);
       },
       onObservation: (o) => {
         if (o.frame) lastFrame = o.frame;
       },
     });
-    const instruction = task.instruction.replaceAll("{workdir}", workdir ?? "");
+    const injector = interruptInjector(task, variant, session, timing);
+    const instruction = instructionFor(task, variant).replaceAll("{workdir}", workdir ?? "");
     const outcome = await session.run(instruction, opts.signal);
-    const verdict = await judgeRun(task, await rd.state(), outcome, events, workdir);
+    // macOS judges may read an app (M02 reads Calculator's display).
+    const screen = task.surface === "macos" ? await rd.device.observe({ frame: false, accessibility: true, maxElements: 400 }).catch(() => undefined) : undefined;
+    const verdict = await judgeRun(task, await rd.state(), outcome, events, { workdir, variant, timing, screen });
     const record: RunRecord = {
       schema: 1,
       harness: HARNESS_VERSION,
@@ -191,7 +245,12 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       model: model.ref,
       modelVersion: model.version,
       mode: model.mode,
+      fastLoop: model.fastLoop || undefined,
+      tier: task.tier ?? "basic",
       run,
+      seed: variant ? seed : undefined,
+      seedSet: variant ? (opts.seedSet ?? "public") : undefined,
+      referenceSteps: referenceStepsFor(task, variant),
       pass: verdict.pass,
       reason: verdict.reason,
       status: outcome.status,
@@ -205,8 +264,10 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       confirmations: counts.confirmations,
       questions: counts.questions,
       respondedModels: [...new Set(events.flatMap((e) => (e.type === "usage" && e.model ? [e.model] : [])))],
+      metrics: verdict.metrics,
       device: hello.platform,
       machine: machineInfo(),
+      region: regionInfo(),
       startedAt,
     };
     if (opts.outDir) await saveRun(opts.outDir, record, events, lastFrame);
@@ -214,6 +275,26 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
   } finally {
     await rd.close().catch(() => {});
   }
+}
+
+/** Fast-loop settings the benchmark uses (spec: at most 3 actions per model reply). */
+export const FAST_LOOP = { maxActionsPerTurn: 3 } as const;
+
+/**
+ * Interrupt tasks: once the model has run `afterSteps` effectful actions, send the new
+ * instruction as a user message (it interrupts the model's current reply) and note the time.
+ */
+function interruptInjector(task: BenchTask, v: Variant | undefined, session: Session, timing: RunTiming): ((e: SessionEvent) => void) | undefined {
+  const inject = task.inject;
+  if (!inject || !v) return undefined;
+  let effectful = 0;
+  return (e) => {
+    if (timing.injectedAt !== undefined || e.type !== "action_result" || !e.ok) return;
+    effectful++;
+    if (effectful < inject.afterSteps) return;
+    timing.injectedAt = Date.now();
+    queueMicrotask(() => session.sendMessage(inject.text(v)));
+  };
 }
 
 export function slug(ref: string): string {
@@ -240,14 +321,19 @@ export interface BenchPlan {
 export async function runBench(plan: BenchPlan, opts: RunOptions & { onRecord?: (r: RunRecord) => void } = {}): Promise<RunRecord[]> {
   const out: RunRecord[] = [];
   const runs = plan.runs ?? 3;
-  for (const model of plan.models)
+  const heldOut = opts.heldOutSeeds;
+  for (const model of plan.models) {
+    // Held-out seeds are used in order, the same list for every model, so models see the same data.
+    let k = 0;
     for (const task of plan.tasks) {
       if (task.surface === "macos" && !opts.macDevice) continue;
       for (let run = 1; run <= runs; run++) {
         if (opts.signal?.aborted) return out;
         let r: RunRecord;
         try {
-          r = await runOnce(task, model, run, opts);
+          const seed = heldOut ? heldOut[k++] : opts.seed !== undefined ? deriveSeed(opts.seed, task.id, run) : undefined;
+          if (heldOut && seed === undefined) throw new Error("not enough held-out seeds for this round");
+          r = await runOnce(task, model, run, { ...opts, seed, seedSet: heldOut ? "held-out" : "public" });
         } catch (err) {
           r = errorRecord(task, model, run, err as Error);
           if (opts.outDir) await appendFile(join(opts.outDir, "records.jsonl"), JSON.stringify(r) + "\n").catch(() => {});
@@ -256,15 +342,17 @@ export async function runBench(plan: BenchPlan, opts: RunOptions & { onRecord?: 
         opts.onRecord?.(r);
       }
     }
+  }
   return out;
 }
 
 function errorRecord(task: BenchTask, model: BenchModel, run: number, err: Error): RunRecord {
   return {
     schema: 1, harness: HARNESS_VERSION, task: task.id, slug: task.slug, surface: task.surface, category: task.category,
-    model: model.ref, modelVersion: model.version, mode: model.mode, run, pass: false, reason: `harness error: ${err.message}`,
+    model: model.ref, modelVersion: model.version, mode: model.mode, fastLoop: model.fastLoop || undefined, tier: task.tier ?? "basic",
+    run, pass: false, reason: `harness error: ${err.message}`,
     status: "error", summary: "", steps: 0, turns: 0, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0,
-    medianTurnLatencyMs: 0, durationMs: 0, confirmations: 0, questions: 0, device: "", machine: machineInfo(), startedAt: new Date().toISOString(),
+    medianTurnLatencyMs: 0, durationMs: 0, confirmations: 0, questions: 0, device: "", machine: machineInfo(), region: regionInfo(), startedAt: new Date().toISOString(),
   };
 }
 
@@ -277,9 +365,10 @@ export function referenceModel(): BenchModel {
     ref: "mock:reference",
     mode: "text",
     observe: { frame: true, maxLongEdge: 640, accessibility: true },
-    slot: (_env, task) => {
-      if (!task.reference) throw new Error(`${task.id} has no reference solution`);
-      const pilot = new SolverPilot(task.reference, "mock:reference");
+    slot: (_env, task, variant) => {
+      const ref = task.reference;
+      if (!ref) throw new Error(`${task.id} has no reference solution`);
+      const pilot = new SolverPilot((o, t, input) => ref(o, t, variant!, input), "mock:reference");
       return { ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" };
     },
   };
@@ -288,42 +377,50 @@ export function referenceModel(): BenchModel {
 /** Run a task's reference solution. Used by tests and `anydive bench verify` to prove each task is solvable. */
 export async function verifyReference(
   task: BenchTask,
-  opts: { headless?: boolean; /** Play this script instead of the reference (judge tests). */ solver?: SolveFn } = {},
-): Promise<{ result: JudgeResult; outcome: SessionOutcome; events: SessionEvent[] }> {
+  opts: { seed?: number; headless?: boolean; /** Play this script instead of the reference (judge tests). */ solver?: SolveFn } = {},
+): Promise<{ result: JudgeResult; outcome: SessionOutcome; events: SessionEvent[]; variant: Variant; timing: RunTiming }> {
   const solve = opts.solver ?? task.reference;
   if (!solve) throw new Error(`${task.id} has no reference solution`);
   if (task.surface !== "canvas") throw new Error(`${task.id}: only canvas references run here`);
-  const rd = await canvasDevice(task, opts);
+  const seed = opts.seed ?? 1;
+  const variant = variantFor(task.id, seed);
+  const rd = await canvasDevice(task, { seed, headless: opts.headless });
   const events: SessionEvent[] = [];
   try {
-    const pilot = new SolverPilot(solve, "mock:reference");
-    const session = new Session({
+    const pilot = new SolverPilot((o, t, input) => solve(o, t, variant, input), "mock:reference");
+    const timing: RunTiming = { startedAt: Date.now() };
+    const session: Session = new Session({
       device: rd.device,
       pilots: [{ ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" }],
       drivingMode: "text",
       policy: new PolicyEngine(),
       confirmer: benchConfirmer({ confirmations: 0, questions: 0 }),
       observe: { frame: false, accessibility: true },
+      reflexes: false,
       maxSteps: task.maxSteps,
       timeoutMs: 60_000,
       confirmCountdownMs: 0,
       settle: { quietMs: 50, timeoutMs: 1500 },
-      onEvent: (e) => events.push(e),
+      onEvent: (e) => {
+        events.push(e);
+        injector?.(e);
+      },
     });
-    const outcome = await session.run(task.instruction);
-    const result = await judgeRun(task, await rd.state(), outcome, events);
-    return { result, outcome, events };
+    const injector = interruptInjector(task, variant, session, timing);
+    const outcome = await session.run(instructionFor(task, variant));
+    const result = await judgeRun(task, await rd.state(), outcome, events, { variant, timing });
+    return { result, outcome, events, variant, timing };
   } finally {
     await rd.close().catch(() => {});
   }
 }
 
 /** Judge the untouched page: every task must fail when nothing is done. */
-export async function judgeUntouched(task: BenchTask): Promise<JudgeResult> {
-  const rd = await canvasDevice(task);
+export async function judgeUntouched(task: BenchTask, seed = 1): Promise<JudgeResult> {
+  const rd = await canvasDevice(task, { seed });
   try {
     const outcome: SessionOutcome = { status: "success", summary: "", steps: 0, turns: 1, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, medianTurnLatencyMs: 0, durationMs: 0 };
-    return await judgeRun(task, await rd.state(), outcome, []);
+    return await judgeRun(task, await rd.state(), outcome, [], { variant: variantFor(task.id, seed), timing: { startedAt: Date.now() } });
   } finally {
     await rd.close().catch(() => {});
   }

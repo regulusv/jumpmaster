@@ -20,6 +20,8 @@ export const ConfigSchema = z.object({
       mode: z.enum(["auto", "native", "vision", "text"]).default("auto"),
       reasoning: z.enum(["fast", "default", "thorough"]).default("default"),
       system_prompt: z.string().optional(),
+      /** Fast loop (native, vision, text): frames only on change, smallest frame, at most 3 actions per reply. */
+      fast_loop: z.boolean().default(false),
     })
     .prefault({}),
   judge: z.object({ model: ModelRef.optional() }).prefault({}),
@@ -33,6 +35,8 @@ export const ConfigSchema = z.object({
       /** Opt-in: seconds of silence after which a risky action is approved. 0 (default) = always wait for an answer. */
       confirm_countdown_s: z.number().min(0).default(0),
       auto_resume_s: z.number().min(0).optional(),
+      /** Local reflexes: "scroll down", "copy", "switch window"… run without a model call, still through the policy engine. */
+      reflexes: z.boolean().default(true),
     })
     .prefault({}),
   policy: z
@@ -91,6 +95,7 @@ model = "anthropic:claude-opus-5-5"      # provider:model
 fallback = ["gemini:gemini-3.8-flash"]  # tried on rate limits, timeouts and refusals
 mode = "auto"                            # auto | native | vision | text
 reasoning = "default"                    # fast | default | thorough
+# fast_loop = false                      # frames only on change, smaller frames, up to 3 actions per reply
 
 [session]
 mode = "auto"              # auto | step | guide
@@ -98,6 +103,7 @@ max_steps = 60
 timeout_s = 600
 max_cost_usd = 1.0
 # confirm_countdown_s = 0  # 0 = risky actions wait for your answer. N > 0 approves after N silent seconds (opt-in).
+# reflexes = true          # "scroll down", "copy", "switch window"… run locally, no model call (still checked by policy)
 
 [policy]
 extra_blocked_apps = []

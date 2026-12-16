@@ -36,6 +36,8 @@ export type SessionEvent =
   | { type: "usage"; at: number; usage: Usage; costUsd?: number; model?: string }
   | { type: "pilot_fallback"; at: number; from: string; to: string; reason: string }
   | { type: "user_message"; at: number; text: string }
+  /** A local reflex ran instead of a model turn (interactive use only). */
+  | { type: "reflex"; at: number; text: string; name: string }
   | { type: "refusal"; at: number; message: string }
   | { type: "error"; at: number; message: string }
   | { type: "session_end"; at: number; outcome: SessionOutcome };

@@ -85,10 +85,11 @@ export class ScriptedPilot implements Pilot {
 export class SolverPilot implements Pilot {
   readonly ref: string;
   readonly mode: DrivingMode = "text";
-  #solve: (obs: Observation, turn: number) => ActionInput[] | "done" | Promise<ActionInput[] | "done">;
+  #solve: (obs: Observation, turn: number, input: TurnInput) => ActionInput[] | "done" | Promise<ActionInput[] | "done">;
   #turn = 0;
 
-  constructor(solve: (obs: Observation, turn: number) => ActionInput[] | "done" | Promise<ActionInput[] | "done">, ref = "mock:reference") {
+  /** `solve` also gets the turn input, so scripts can react to a new instruction from the user. */
+  constructor(solve: (obs: Observation, turn: number, input: TurnInput) => ActionInput[] | "done" | Promise<ActionInput[] | "done">, ref = "mock:reference") {
     this.#solve = solve;
     this.ref = ref;
   }
@@ -105,7 +106,7 @@ export class SolverPilot implements Pilot {
       yield { type: "turn_end", reason: "tool_calls" };
       return;
     }
-    const next = await this.#solve(input.observation, t);
+    const next = await this.#solve(input.observation, t, input);
     if (next === "done") {
       yield { type: "action", callId: `s${t}`, seq: 0, action: { type: "done", success: true, summary: "reference solution complete" } };
       yield { type: "turn_end", reason: "tool_calls" };

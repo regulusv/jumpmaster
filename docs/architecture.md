@@ -33,7 +33,7 @@ Adapters translate every vendor's tool calls into one action set (`packages/prot
 - **native**: the vendor's computer-use tool. Anthropic `computer_toolset_20260801`, OpenAI Responses `computer`, Gemini Computer Use.
 - **vision**: screenshot (optionally with numbered marks) plus element list; actions via ordinary function calling or, for small local models, JSON in text.
 - **text**: accessibility tree only; actions on element ids.
-- **realtime** (v0.2): voice + frames over a realtime API.
+- **realtime** (M2 and later): voice + frames over a streaming API. Not in this preview.
 
 ## Session loop
 
@@ -46,6 +46,22 @@ Adapters translate every vendor's tool calls into one action set (`packages/prot
 5. wait for the screen to settle, observe again, repeat until `done`, a limit, a stop or an emergency stop.
 
 Interrupts (your message, stop, human input, emergency stop) abort the model stream; the next turn tells the model which actions had already run. Fallback models take over on errors and refusals with a note about where the previous model stopped.
+
+### Fast loop
+
+Optional for native, vision and text driving (`--fast-loop`, `[pilot] fast_loop`). It makes each turn cheaper and shorter without changing the safety rules:
+
+- a screenshot is sent only when the screen changed since the last one the model saw (for pilots whose protocol allows a turn without one; Gemini's and OpenAI's native tools always get a frame);
+- frames are scaled to the smallest edge the model's capability descriptor allows (`image.minLongEdge`; 1024 px when the descriptor gives none, a guess not yet measured per model);
+- the system prompt gets one fixed line, so the cached prefix stays the same every turn (Anthropic requests use top-level prompt caching);
+- at most 3 actions run per model reply; the rest are reported as not executed;
+- every action still goes through target checks and policy, and before each later action in a reply the core compares the live screen with the one the model planned on. If another app came to the front or the target element is gone or changed, the rest of the reply is dropped and the model sees the new screen.
+
+On the leaderboard the fast loop is part of the mode (`native+fast` is its own row).
+
+### Local reflexes
+
+Short whole-message commands that need no judgement ("scroll down", "copy", "switch window", "向下滚动", "全选"…, `packages/core/src/reflex.ts`) are mapped to actions by the core without a model call. They go through the same path as model actions: target resolution, policy, confirmation, device. A message with anything more in it ("copy the second paragraph") goes to the model. Reflexes are on for interactive use (`[session] reflexes`, `--no-reflexes`) and always off in benchmark runs.
 
 ## Safety
 

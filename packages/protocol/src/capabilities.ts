@@ -47,6 +47,8 @@ export const ModelCapabilitiesSchema = z.object({
       maxPixels: z.number().int().positive().optional(),
       /** What we actually send, to save tokens. Must be <= maxLongEdge. */
       preferredLongEdge: z.number().int().positive().optional(),
+      /** Smallest long edge the model still works well with; the fast loop sends this. */
+      minLongEdge: z.number().int().positive().optional(),
     })
     .optional(),
   streamingToolArgs: z.boolean().default(false),

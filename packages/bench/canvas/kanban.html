@@ -1,11 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.cols{display:flex;gap:16px}.col{width:260px;min-height:420px;background:#ebecf0;border-radius:10px;padding:10px}.col h2{font-size:15px;margin:4px 0 10px}
 .kcard{background:#fff;border-radius:6px;padding:10px;margin-bottom:8px;box-shadow:0 1px 2px #0002;cursor:grab;user-select:none;touch-action:none}.kcard.drag{opacity:.6}</style></head>
 <body><header class="app"><h1>Project board</h1></header>
 <main><div class="cols" id="cols"></div></main>
 <script>
-__state = persistent({ columns: { "To do": ["Write report", "Design logo", "Update docs"], "In progress": ["Fix login bug"], "Done": ["Set up repo"] } });
+const V = AnyDiveVariants.forPage("T07").page;
+__state = persistent({ columns: V.columns });
 function render() {
   const root = $("#cols"); root.innerHTML = "";
   for (const [name, cards] of Object.entries(__state.columns)) {

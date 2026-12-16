@@ -5,7 +5,7 @@ import { defaultPolicyConfig, DEFAULT_BLOCKED_APPS, getSecret, PolicyEngine, typ
 import { BrowserDevice, FakeDevice, findChrome, JsonRpcDevice } from "@anydive/device";
 import { chooseMode, type Device, type DeviceCapabilities, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@anydive/protocol";
 import { ModelRegistry, observeOptionsFor, pilotSlot } from "@anydive/providers";
-import type { BenchModel } from "@anydive/bench";
+import { FAST_LOOP, type BenchModel } from "@anydive/bench";
 
 /** Wiring shared by `run` and `bench`: config -> registry -> keys -> slots, and device opening. */
 
@@ -45,24 +45,29 @@ export interface SlotOptions {
   environment: string;
   systemPrompt?: string;
   locale?: string;
+  /** Fast loop: the prompt asks for at most this many actions per reply. */
+  fastLoop?: { maxActionsPerTurn: number };
 }
 
 export async function slotFor(c: ModelCapabilities, o: SlotOptions): Promise<PilotSlot> {
   const apiKey = await requireKey(c);
-  return pilotSlot({ capabilities: c, mode: o.mode, reasoning: o.reasoning, apiKey, environment: o.environment, systemPrompt: o.systemPrompt, locale: o.locale });
+  return pilotSlot({ capabilities: c, mode: o.mode, reasoning: o.reasoning, apiKey, environment: o.environment, systemPrompt: o.systemPrompt, locale: o.locale, fastLoop: o.fastLoop });
 }
 
 /** A benchmark entry: one model in one mode. The key is checked up front so a round never half-runs. */
-export async function benchModelFor(model: ModelCapabilities, mode: DrivingMode | "auto", reasoning: ReasoningLevel): Promise<BenchModel> {
+export async function benchModelFor(model: ModelCapabilities, mode: DrivingMode | "auto", reasoning: ReasoningLevel, opts: { fastLoop?: boolean } = {}): Promise<BenchModel> {
   // A leaderboard row must be this model's work alone: no server-side fallback to another model.
   const c: ModelCapabilities = { ...model, options: { ...model.options, serverFallbacks: false } };
   const chosen = chooseMode(c, mode, { deviceHasAx: true }).mode;
   const apiKey = await requireKey(c);
+  // The fast loop is part of the mode: its runs are their own leaderboard row ("native+fast").
+  const fastLoop = opts.fastLoop ? FAST_LOOP : undefined;
   return {
     ref: c.ref,
     mode: chosen,
-    observe: observeOptionsFor(c, chosen),
-    slot: (environment, _task) => pilotSlot({ capabilities: c, mode: chosen, reasoning, apiKey, environment }),
+    fastLoop: !!fastLoop,
+    observe: observeOptionsFor(c, chosen, { fastLoop: !!fastLoop }),
+    slot: (environment, _task) => pilotSlot({ capabilities: c, mode: chosen, reasoning, apiKey, environment, fastLoop }),
   };
 }
 

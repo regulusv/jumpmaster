@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { findChrome, JsonRpcDevice } from "@anydive/device";
 import { parseConfig } from "@anydive/core";
 import { stopSwitchProblem } from "../src/assemble.ts";
+import { parseSeedsFile } from "../src/main.ts";
 import { answerApproves } from "../src/tty.ts";
 
 const run = promisify(execFile);
@@ -14,9 +15,12 @@ const BIN = new URL("../bin/anydive.mjs", import.meta.url).pathname;
 const env = { ...process.env, ANTHROPIC_API_KEY: "", NO_COLOR: "1" };
 
 describe("anydive CLI", () => {
-  it("lists the 30 tasks", async () => {
+  it("lists the 30 basic and 7 realtime tasks, with seed-1 instructions", async () => {
     const { stdout } = await run("node", [BIN, "bench", "list"], { env });
-    expect(stdout.trim().split("\n")).toHaveLength(30);
+    const lines = stdout.trim().split("\n");
+    expect(lines).toHaveLength(37);
+    expect(lines.filter((l) => l.includes("realtime"))).toHaveLength(7);
+    expect(stdout).not.toContain("=>");
   });
 
   it("fails clearly without an API key", async () => {
@@ -37,20 +41,36 @@ describe("anydive CLI", () => {
 
   it.skipIf(!findChrome())("runs a benchmark round with the reference pseudo-model and builds a leaderboard", async () => {
     const out = await mkdtemp(join(tmpdir(), "anydive-runs-"));
-    const { stdout } = await run("node", [BIN, "bench", "run", "-m", "mock:reference", "--tasks", "T05,T17", "--runs", "1", "--out", out], { env, timeout: 90_000 });
+    const args = ["bench", "run", "-m", "mock:reference", "--tasks", "T05,T17", "--runs", "1", "--seed", "42", "--out", out];
+    const { stdout } = await run("node", [BIN, ...args], { env, timeout: 90_000 });
     expect(stdout).toContain("mock:reference");
     const board = JSON.parse(await readFile(join(out, "leaderboard.json"), "utf8"));
-    // Listed for the local self-check, never ranked.
-    expect(board.entries[0]).toMatchObject({ model: "mock:reference", rank: null, successRate: 1, tasksSolved: 2 });
+    // Listed for the local self-check, never placed in a tier.
+    expect(board.entries[0]).toMatchObject({ model: "mock:reference", tier: null, successRate: 1, tasksSolved: 2 });
     expect(board.entries[0].incomplete).toContain("mock model");
-    const records = (await readFile(join(out, "records.jsonl"), "utf8")).trim().split("\n");
+    const records = (await readFile(join(out, "records.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
     expect(records).toHaveLength(2);
+    // The seed is in the record, and --seed replays the same data.
+    expect(records.map((r) => r.seedSet)).toEqual(["public", "public"]);
+    const again = await mkdtemp(join(tmpdir(), "anydive-runs-"));
+    await run("node", [BIN, ...args.slice(0, -1), again], { env, timeout: 90_000 });
+    const seeds2 = (await readFile(join(again, "records.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l).seed);
+    expect(seeds2).toEqual(records.map((r) => r.seed));
+  });
+
+  it("reads a held-out seeds file", () => {
+    expect(parseSeedsFile("# held out, not in the repo\n17 23,99\n\n4000000000 # big\n")).toEqual([17, 23, 99, 4000000000]);
+    expect(() => parseSeedsFile("# nothing\n")).toThrow(/no seeds/);
+    expect(() => parseSeedsFile("12 abc")).toThrow(/integer seed/);
   });
 });
 
 describe("confirmations wait for an answer (review finding 5)", () => {
   it("does not approve by silence unless the user opted into a countdown", () => {
     expect(parseConfig("").session.confirm_countdown_s).toBe(0);
+    // Reflexes are on for interactive use by default; the fast loop is opt-in.
+    expect(parseConfig("").session.reflexes).toBe(true);
+    expect(parseConfig("").pilot.fast_loop).toBe(false);
     expect(answerApproves(undefined, undefined)).toBe(false);
     expect(answerApproves(undefined, 0)).toBe(false);
     expect(answerApproves("", undefined)).toBe(false);

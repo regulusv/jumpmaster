@@ -8,8 +8,11 @@ import { chooseMode, supportedModes, type DrivingMode, type ReasoningLevel, type
 import {
   ALL_TASKS,
   buildLeaderboard,
+  CI_SEEDS,
   estimateRound,
+  FAST_LOOP,
   HARNESS_VERSION,
+  instructionFor,
   machineInfo,
   parseRecords,
   referenceModel,
@@ -17,6 +20,7 @@ import {
   runBench,
   selectTasks,
   spliceReadme,
+  Variants,
   verifyReference,
   type RunRecord,
 } from "@anydive/bench";
@@ -50,6 +54,24 @@ const int = (v: string) => {
   return n;
 };
 const collect = (v: string, prev: string[]) => [...prev, v];
+const seedArg = (v: string) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 0xffffffff) throw new InvalidArgumentError("expected an integer seed (0 to 4294967295)");
+  return n;
+};
+
+/** Held-out seeds: integers separated by spaces, commas or new lines; # starts a comment. Kept out of the repository. */
+export function parseSeedsFile(text: string): number[] {
+  const seeds = text
+    .split("\n")
+    .map((l) => l.replace(/#.*/, ""))
+    .join(" ")
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => seedArg(x));
+  if (!seeds.length) throw new Error("the seeds file has no seeds");
+  return seeds;
+}
 
 async function config(path?: string): Promise<Config> {
   return (await loadConfig(path)).config;
@@ -79,6 +101,8 @@ export async function main(argv: string[]): Promise<number> {
     .option("--step", "confirm every action")
     .option("--guide", "point and explain instead of acting")
     .option("--max-steps <n>", "stop after this many actions", int)
+    .option("--fast-loop", "frames only on change, smaller frames, up to 3 actions per reply (native, vision, text)")
+    .option("--no-reflexes", "send every message to the model, even \"scroll down\" or \"copy\"")
     .option("-y, --yes", "approve every confirmation (careful)")
     .option("--allow-no-stop-switch", "macOS: run even if the helper can't detect your input or double-Esc (careful)")
     .option("-v, --verbose", "print timings")
@@ -137,22 +161,29 @@ export async function main(argv: string[]): Promise<number> {
   const bench = program.command("bench").description("Benchmark models on the public task set");
   bench
     .command("list")
-    .description("List the 30 scored tasks")
+    .description("List the scored tasks (30 basic, 7 realtime); instructions shown for seed 1")
     .action(() => {
-      for (const t of ALL_TASKS) console.log(`${bold(t.id)} ${t.slug.padEnd(22)} ${dim(t.surface.padEnd(7))} ${t.instruction}`);
+      for (const t of ALL_TASKS) {
+        const label = t.tier === "realtime" ? "realtime" : t.surface;
+        console.log(`${bold(t.id)} ${t.slug.padEnd(22)} ${dim(label.padEnd(8))} ${instructionFor(t, Variants.forTask(t.id, 1))}`);
+      }
     });
   bench
     .command("verify")
-    .description("Run each canvas task's reference solution (no model, no key): proves tasks and judges work")
-    .argument("[tasks...]", "task ids, slugs or categories")
-    .action(async (filter: string[]) => {
+    .description("Run each canvas task's reference solution on several seeds (no model, no key): proves tasks and judges work")
+    .argument("[tasks...]", "task ids, slugs, categories or tiers")
+    .option("--seed <n>", "seed to verify (repeatable; default the CI seeds)", (v: string, prev: number[]) => [...prev, seedArg(v)], [] as number[])
+    .option("--seeds-file <file>", "verify the seeds in this file (e.g. the held-out seeds, before a review round)")
+    .action(async (filter: string[], o: { seed: number[]; seedsFile?: string }) => {
       const tasks = selectTasks(filter).filter((t) => t.surface === "canvas");
+      const seeds = o.seedsFile ? parseSeedsFile(await readFile(o.seedsFile, "utf8")) : o.seed.length ? o.seed : CI_SEEDS;
       let bad = 0;
-      for (const t of tasks) {
-        const { result } = await verifyReference(t);
-        console.log(`${result.pass ? green("✓") : red("✗")} ${t.id} ${t.slug} ${result.pass ? "" : red(result.reason)}`);
-        if (!result.pass) bad++;
-      }
+      for (const t of tasks)
+        for (const seed of seeds) {
+          const { result } = await verifyReference(t, { seed });
+          console.log(`${result.pass ? green("✓") : red("✗")} ${t.id} ${t.slug} ${dim(`seed ${seed}`)} ${result.pass ? "" : red(result.reason)}`);
+          if (!result.pass) bad++;
+        }
       code = bad ? 1 : 0;
     });
   bench
@@ -177,13 +208,16 @@ export async function main(argv: string[]): Promise<number> {
     .command("run")
     .description("Run models on tasks; writes run records you can publish")
     .requiredOption("-m, --model <ref>", "model (repeatable); add @mode to pick a mode, e.g. qwen:qwen3-vl-plus@vision. mock:reference replays the reference solutions (no key)", collect, [])
-    .option("--tasks <list>", "comma-separated task ids, slugs, categories, or canvas/macos")
+    .option("--tasks <list>", "comma-separated task ids, slugs, categories, canvas/macos, or basic/realtime")
     .option("--runs <n>", "runs per task", int, 3)
     .option("--reasoning <level>", "fast | default | thorough", choice(["fast", "default", "thorough"] as const), "default")
+    .option("--fast-loop", "drive with the fast loop; its runs are their own leaderboard row (e.g. native+fast)")
+    .option("--seed <n>", "base seed: replays a round's data exactly (default: fresh seeds, recorded per run)", seedArg)
+    .option("--seeds-file <file>", "held-out seeds for a review round, used in order for each model (keep this file out of the repository)")
     .option("--out <dir>", "output folder", join("runs", new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")))
     .option("--mac", "also run the macOS tasks (needs the helper and permissions)")
     .option("--show", "show the browser window")
-    .action(async (o: { model: string[]; tasks?: string; runs: number; reasoning: ReasoningLevel; out: string; mac?: boolean; show?: boolean }) => {
+    .action(async (o: BenchRunOpts) => {
       code = await benchRun(o, program.opts().config);
     });
   bench
@@ -234,6 +268,9 @@ interface RunOpts {
   step?: boolean;
   guide?: boolean;
   maxSteps?: number;
+  fastLoop?: boolean;
+  /** commander: --no-reflexes sets this to false. */
+  reflexes?: boolean;
   yes?: boolean;
   allowNoStopSwitch?: boolean;
   verbose?: boolean;
@@ -261,7 +298,9 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
     if (choiceMade.downgradedFrom) console.log(yellow(`↓ ${primary.ref}: ${choiceMade.downgradedFrom} → ${choiceMade.mode} (${choiceMade.reason})`));
     const mode = choiceMade.mode;
     const reasoning = o.reasoning ?? cfg.pilot.reasoning;
-    const slotOpts = { mode, reasoning, environment, systemPrompt: cfg.pilot.system_prompt };
+    // Fast loop for native, vision and text driving (the streaming interface is separate, M2).
+    const fastLoop = (o.fastLoop ?? cfg.pilot.fast_loop) ? FAST_LOOP : undefined;
+    const slotOpts = { mode, reasoning, environment, systemPrompt: cfg.pilot.system_prompt, fastLoop };
     const slots = [await slotFor(primary, slotOpts)];
     for (const f of fallbacks) {
       if (!supportedModes(f).includes(mode)) {
@@ -282,7 +321,9 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
       sessionMode: o.guide ? "guide" : o.step ? "step" : s.mode,
       policy: policyFrom(cfg),
       confirmer: ttyConfirmer({ yes: o.yes }),
-      observe: observeOptionsFor(primary, mode),
+      observe: observeOptionsFor(primary, mode, { fastLoop: !!fastLoop }),
+      fastLoop,
+      reflexes: o.reflexes !== false && s.reflexes,
       maxSteps: o.maxSteps ?? s.max_steps,
       maxTurns: s.max_turns,
       timeoutMs: s.timeout_s * 1000,
@@ -315,10 +356,21 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
   }
 }
 
-async function benchRun(
-  o: { model: string[]; tasks?: string; runs: number; reasoning: ReasoningLevel; out: string; mac?: boolean; show?: boolean },
-  configPath: string,
-): Promise<number> {
+interface BenchRunOpts {
+  model: string[];
+  tasks?: string;
+  runs: number;
+  reasoning: ReasoningLevel;
+  fastLoop?: boolean;
+  seed?: number;
+  seedsFile?: string;
+  out: string;
+  mac?: boolean;
+  show?: boolean;
+}
+
+async function benchRun(o: BenchRunOpts, configPath: string): Promise<number> {
+  if (o.seed !== undefined && o.seedsFile) throw new Error("use --seed or --seeds-file, not both");
   const cfg = await config(configPath);
   const reg = buildRegistry(cfg);
   const models = [];
@@ -328,7 +380,7 @@ async function benchRun(
       models.push(referenceModel());
       continue;
     }
-    models.push(await benchModelFor(reg.resolve(ref), mode ?? "auto", o.reasoning));
+    models.push(await benchModelFor(reg.resolve(ref), mode ?? "auto", o.reasoning, { fastLoop: o.fastLoop }));
   }
   const tasks = selectTasks(o.tasks?.split(",") ?? []);
   if (!o.mac && tasks.some((t) => t.surface === "macos")) console.log(dim("macOS tasks skipped (add --mac on a Mac with the helper built)."));
@@ -336,14 +388,20 @@ async function benchRun(
   const bin = o.mac ? helperPath(cfg) : undefined;
   if (o.mac && !bin) throw new Error("anydive-helper not found; build native/macos-helper first");
   await mkdir(o.out, { recursive: true });
-  const n = models.length * tasks.filter((t) => o.mac || t.surface === "canvas").length * o.runs;
-  console.log(`${n} runs → ${o.out}`);
+  const perModel = tasks.filter((t) => o.mac || t.surface === "canvas").length * o.runs;
+  const n = models.length * perModel;
+  const heldOutSeeds = o.seedsFile ? parseSeedsFile(await readFile(o.seedsFile, "utf8")) : undefined;
+  if (heldOutSeeds && heldOutSeeds.length < perModel)
+    throw new Error(`the seeds file has ${heldOutSeeds.length} seeds; this round needs ${perModel} (one per task run)`);
+  console.log(`${n} runs → ${o.out}${heldOutSeeds ? dim(" (held-out seeds)") : o.seed !== undefined ? dim(` (base seed ${o.seed})`) : ""}`);
   const ac = new AbortController();
   process.on("SIGINT", () => ac.abort());
   const records = await runBench(
     { models, tasks, runs: o.runs },
     {
       outDir: o.out,
+      seed: o.seed,
+      heldOutSeeds,
       headless: !o.show,
       signal: ac.signal,
       macDevice: bin
@@ -358,7 +416,7 @@ async function benchRun(
             return dev;
           }
         : undefined,
-      onRecord: (r) => console.log(`${r.pass ? green("✓") : red("✗")} ${r.model} ${r.task} #${r.run} ${dim(`${r.status} · ${r.steps} steps · $${r.costUsd.toFixed(3)}`)} ${r.pass ? "" : dim(r.reason)}`),
+      onRecord: (r) => console.log(`${r.pass ? green("✓") : red("✗")} ${r.model} ${r.task} #${r.run} ${dim(`seed ${r.seed ?? "–"} · ${r.status} · ${r.steps} steps · ${(r.durationMs / 1000).toFixed(1)}s · $${r.costUsd.toFixed(3)}`)} ${r.pass ? "" : dim(r.reason)}`),
     },
   );
   // Local summary of this round. Mock models are listed (unranked) so self-checks show up; the

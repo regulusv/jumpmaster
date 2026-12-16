@@ -192,6 +192,7 @@ export class GeminiPilot implements Pilot {
       mode: "native",
       environment: this.#opts.environment ?? environmentLine(input.observation),
       extra: this.#opts.systemPrompt,
+      fastLoop: this.#opts.fastLoop,
     });
     this.#contents.push({ role: "user", parts: this.#userParts(input) });
     const level = caps.reasoning?.levels[this.#opts.reasoning];

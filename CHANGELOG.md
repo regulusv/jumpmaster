@@ -13,4 +13,11 @@ First developer preview (milestone M1).
   - Policy judges every press by the element it lands on (targeted typing, mouse down/up, drops, Enter/Space on a focused button) and re-reads focus before each action in a turn.
   - Secure-field checks cover key chords and key holds on every device; key holds are capped at 5 s; the macOS helper posts input off the main thread and stops on human input or double Esc mid-action.
   - Confirmations no longer approve themselves after 5 s; the countdown is opt-in. `anydive run` refuses the real desktop without the stop switch unless `--allow-no-stop-switch`.
-  - Leaderboard ranks only complete rows from one harness version, hides mock models, rejects duplicate records. T19 and other canvas judges read a reload-proof journal and check the final URL. macOS tasks are scoped to their apps. Benchmark runs turn off server-side model fallback and record the model that answered.
+  - Leaderboard places only complete rows from one harness version, hides mock models, rejects duplicate records. T19 and other canvas judges read a reload-proof journal and check the final URL. macOS tasks are scoped to their apps. Benchmark runs turn off server-side model fallback and record the model that answered.
+- Benchmark and speed changes confirmed with the design (before the preview went public):
+  - Canvas tasks build their data from a seed (names, amounts, order, target). The seed is in every record; `--seed` replays a round; `--seeds-file` runs held-out seeds kept out of the repository. CI checks every reference solution and judge on four seeds.
+  - Leaderboard: 95% intervals (bootstrap over tasks), tiers by overlapping intervals instead of ranks, "Solved 3/3" next to "Solved 2/3", speed columns (time per task, step ratio, reaction time) and success-against-cost/time points.
+  - Realtime tier: 7 new canvas tasks (reaction, moving pages, interrupt and resume) with time limits, scored in their own column.
+  - Fast loop (`--fast-loop`): frames only on change, smallest frame, stable cached prompt, at most 3 actions per reply, rest dropped when the screen drifts. It is its own leaderboard mode.
+  - Local reflexes for interactive use: "scroll down", "copy", "switch window" and similar run without a model call, through the policy engine.
+  - M02 (Calculator) now checks the result shown in Calculator, not only the model's answer.

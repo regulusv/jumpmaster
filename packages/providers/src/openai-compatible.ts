@@ -83,6 +83,7 @@ export class OpenAICompatiblePilot implements Pilot {
         environment: this.#opts.environment ?? environmentLine(input.observation),
         extra: [this.#useTools ? "" : jsonInTextInstructions(this.mode), this.#opts.systemPrompt ?? ""].filter(Boolean).join("\n\n"),
         space: this.#space,
+        fastLoop: this.#opts.fastLoop,
       });
       this.#messages.push({ role: "system", content: sys });
     }

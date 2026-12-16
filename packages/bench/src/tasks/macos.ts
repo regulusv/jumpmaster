@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fail, pass, type BenchTask } from "../types.ts";
+import type { Observation } from "@anydive/protocol";
+import { fail, pass, type BenchTask, type JudgeResult } from "../types.ts";
 
 /**
  * The 6 macOS-native tasks. They run on a real Mac through the Swift helper, in a scratch folder
@@ -34,6 +35,23 @@ export function plainText(raw: string): string {
     .trim();
 }
 
+/** Text of Calculator's elements, digits only, e.g. "7,006,652" -> "7006652". */
+export function calculatorReadouts(screen: Observation | undefined): string[] {
+  return (screen?.elements ?? [])
+    .filter((e) => (e.app ?? "").toLowerCase() === "calculator")
+    .flatMap((e) => [e.label, e.value ?? ""])
+    .map((t) => t.replace(/[\s,.\u00a0\u202f']/g, ""))
+    .filter((t) => /^-?\d+$/.test(t));
+}
+
+export function calculatorJudge(screen: Observation | undefined, answer: string, want: string): JudgeResult {
+  if (!screen?.elements?.length) return fail("could not read the screen after the run");
+  const shown = calculatorReadouts(screen);
+  if (!shown.includes(want)) return fail(`Calculator does not show ${want} (shows ${shown.slice(0, 3).join(", ") || "nothing readable"})`);
+  const said = answer.replace(/[\s,.\u00a0\u202f']/g, "");
+  return said.includes(want) ? pass() : fail(`answer was "${answer.slice(0, 80)}"`);
+}
+
 const lines = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
 export const MACOS_TASKS: BenchTask[] = [
@@ -52,11 +70,9 @@ export const MACOS_TASKS: BenchTask[] = [
   {
     ...DEFAULTS, id: "M02", ...scope("Calculator"), slug: "calculator", category: "apps", maxSteps: 25,
     instruction: "Use the Calculator app to compute 1234 × 5678 and tell me the result.",
-    judge: ({ outcome, events }) => {
-      const typedOrClicked = events.some((e) => e.type === "action_result" && e.ok);
-      if (!typedOrClicked) return fail("no action ran in Calculator");
-      return /7[,.\s]?006[,.\s]?652/.test(outcome.summary) ? pass() : fail(`answer was "${outcome.summary.slice(0, 80)}"`);
-    },
+    // The result must be on Calculator's display after the run, not only in the answer: a model
+    // that does the sum in its head and never touches the app fails.
+    judge: ({ outcome, screen }) => calculatorJudge(screen, outcome.summary, "7006652"),
   },
   {
     ...DEFAULTS, id: "M03", ...scope(), slug: "finder-organize", category: "files",

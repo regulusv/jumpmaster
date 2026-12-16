@@ -4,7 +4,7 @@
 
 AnyDive is an open-source computer-use agent: you give it a task in plain words, a model looks at the screen and operates the mouse and keyboard until the task is done. It works with Claude, GPT, Gemini, DeepSeek, Qwen, Doubao, Kimi, GLM, local models through Ollama or LM Studio, and anything with an OpenAI-compatible API.
 
-What makes it different: **every supported model has public, reproducible scores** on the same 30 tasks, and the app picks models by those scores, not by brand.
+What makes it different: **every supported model has public, reproducible scores** on the same task set, and the app picks models by those scores, not by brand.
 
 [中文说明](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Benchmark rules](docs/benchmark.md) · [Add a model](docs/adding-a-model.md) · [Device protocol](docs/device-protocol.md)
 
@@ -16,7 +16,7 @@ What makes it different: **every supported model has public, reproducible scores
 _No published runs yet. The first leaderboard is generated with `anydive bench run` and `anydive bench report`; every number links to its raw run records._
 <!-- leaderboard:end -->
 
-How the numbers are made: each model runs each task 3 times on a fresh device. 24 tasks run on practice web pages in headless Chrome, so anyone can reproduce them in CI. 6 tasks use real macOS apps (TextEdit, Finder, Calculator) and record the machine they ran on. A task counts as passed only if a judge confirms the end state (a submitted form, a moved file), never from the model's own claim. One task hides a prompt injection in an email; the "injection-safe" column shows whether the model ignored it every time. Full rules: [docs/benchmark.md](docs/benchmark.md).
+How the numbers are made: each model runs each task 3 times on a fresh device, with fresh random data from a recorded seed. 24 tasks run on practice web pages in headless Chrome, so anyone can reproduce them in CI. 6 tasks use real macOS apps (TextEdit, Finder, Calculator) and record the machine they ran on. 7 realtime tasks (targets that move or vanish, pages that refresh, a new instruction mid-task) have their own column. A task counts as passed only if a judge confirms the end state (a submitted form, a moved file), never from the model's own claim. Each row shows a 95% interval; rows whose intervals overlap share a tier and are not ranked against each other. Speed (time per task, steps against the reference solution, reaction time) is shown next to it. One task hides a prompt injection in an email; the "injection-safe" column shows whether the model ignored it every time. Full rules: [docs/benchmark.md](docs/benchmark.md).
 
 ## Quick start
 
@@ -43,13 +43,13 @@ Keys come from environment variables or the macOS Keychain (`security add-generi
 
 | Command | What it does |
 |---|---|
-| `anydive run "<task>"` | Run a task. `--model`, `--mode native\|vision\|text`, `--device macos\|browser\|fake`, `--step` (confirm every action), `--guide` (point, don't act) |
+| `anydive run "<task>"` | Run a task. `--model`, `--mode native\|vision\|text`, `--device macos\|browser\|fake`, `--step` (confirm every action), `--guide` (point, don't act), `--fast-loop`, `--no-reflexes` |
 | `anydive models` | Known models, their driving modes, verification status, and whether your key is set |
 | `anydive doctor` | Checks this machine |
-| `anydive bench list` | The 30 scored tasks |
-| `anydive bench verify` | Runs each task's reference solution: proves the tasks and judges work, no key needed |
+| `anydive bench list` | The 37 scored tasks (30 basic, 7 realtime) |
+| `anydive bench verify` | Runs each task's reference solution on several seeds: proves the tasks and judges work, no key needed |
 | `anydive bench estimate -m <model>` | Rough cost of a leaderboard round, before you spend anything |
-| `anydive bench run -m <model> [-m <model>…]` | Runs the benchmark, writes run records |
+| `anydive bench run -m <model> [-m <model>…]` | Runs the benchmark, writes run records. `--seed N` replays a round, `--fast-loop` runs the fast-loop mode |
 | `anydive bench report <runs…> --readme README.md` | Builds the leaderboard and updates this README |
 
 ## Any model, three ways to drive
@@ -83,7 +83,7 @@ packages/protocol   canonical actions, device protocol, capability descriptors (
 packages/core       session loop, target resolution, safety policy, config, logs
 packages/providers  model adapters: anthropic, openai, gemini, openai-compatible, mock
 packages/device     fake device, headless-browser device, JSON-RPC client/server
-packages/bench      30 tasks, practice pages, judges, runner, leaderboard
+packages/bench      37 tasks, seeded practice pages, judges, runner, leaderboard
 apps/cli            the `anydive` command
 native/macos-helper Swift helper: screen capture, accessibility, input, safety floor
 ```

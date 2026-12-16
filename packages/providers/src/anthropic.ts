@@ -196,6 +196,7 @@ export class AnthropicPilot implements Pilot {
       mode: "native",
       environment: this.#opts.environment ?? environmentLine(input.observation),
       extra: this.#opts.systemPrompt,
+      fastLoop: this.#opts.fastLoop,
     });
     this.#messages.push({ role: "user", content: this.#userContent(input) });
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FakeDevice } from "@anydive/device";
 import { SolverPilot } from "@anydive/providers";
-import { click, done, MACOS_TASKS, runOnce, turns, type BenchModel, type SolveFn } from "../src/index.ts";
+import { calculatorJudge, click, done, MACOS_TASKS, runOnce, turns, type BenchModel, type SolveFn } from "../src/index.ts";
 
 /**
  * Review finding 10: `bench run --mac` approves confirmations by itself, so on a real Mac the model
@@ -18,16 +18,17 @@ const scripted = (solve: SolveFn): BenchModel => ({
   mode: "text",
   observe: { frame: false, accessibility: true },
   slot: () => {
-    const pilot = new SolverPilot(solve, "mock:scripted");
+    const pilot = new SolverPilot((o, t, input) => solve(o, t, undefined as never, input), "mock:scripted");
     return { ref: pilot.ref, create: () => pilot, coordinateSpace: "screen-points" };
   },
 });
 
-function mac(): FakeDevice {
+function mac(display = "7,006,652"): FakeDevice {
   return new FakeDevice({
     focusedApp: "Calculator",
     elements: [
       { id: "calc", role: "window", label: "Calculator", app: "Calculator", bounds: { x: 0, y: 0, width: 300, height: 400 } },
+      { id: "display", role: "statictext", label: display, app: "Calculator", parent: "calc", bounds: { x: 10, y: 10, width: 280, height: 60 } },
       { id: "seven", role: "button", label: "7", app: "Calculator", parent: "calc", bounds: { x: 20, y: 300, width: 50, height: 50 } },
       { id: "term", role: "window", label: "Terminal", app: "Terminal", bounds: { x: 400, y: 0, width: 600, height: 400 } },
       { id: "prompt", role: "textfield", label: "shell", app: "Terminal", parent: "term", bounds: { x: 410, y: 20, width: 580, height: 360 } },
@@ -79,5 +80,21 @@ describe("macOS benchmark tasks stay in their apps", () => {
     const { record } = await run(turns((o) => [click(o, "7", { role: "button" })], () => [done("7,006,652")]));
     expect(record.reason).not.toMatch(/outside/);
     expect(record.pass).toBe(true);
+  });
+});
+
+describe("M02 checks Calculator itself (spec item 7)", () => {
+  it("fails when the answer is right but Calculator never shows the result", async () => {
+    const { record } = await run(turns((o) => [click(o, "7", { role: "button" })], () => [done("1234 × 5678 = 7,006,652")]), mac("0"));
+    expect(record.pass).toBe(false);
+    expect(record.reason).toMatch(/Calculator does not show 7006652/);
+  });
+  it("fails when Calculator shows it but the answer is wrong", async () => {
+    const { record } = await run(turns((o) => [click(o, "7", { role: "button" })], () => [done("about seven million")]));
+    expect(record.pass).toBe(false);
+  });
+  it("reads a display with other separators", () => {
+    const screen = { elements: [{ id: "d", role: "statictext", label: "7 006 652", app: "Calculator", bounds: { x: 0, y: 0, width: 1, height: 1 } }] } as never;
+    expect(calculatorJudge(screen, "7006652", "7006652").pass).toBe(true);
   });
 });

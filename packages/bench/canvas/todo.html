@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Todos</title>
-<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
 <style>.todo{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #eee}.todo.done span{text-decoration:line-through;color:#888}.todo span{flex:1}</style></head>
 <body><header class="app"><h1>Todos</h1><span class="muted" id="count"></span></header>
 <main><div class="card" style="width:560px">
@@ -8,9 +8,9 @@
   <div class="row" style="margin-top:10px"><button id="clear-done" class="danger">Delete completed</button></div>
 </div></main>
 <script>
+const V = AnyDiveVariants.forPage("T04").page;
 const p = params();
-const seeds = { complete: [["Pay rent", false], ["Water plants", false], ["Email landlord", true]], cleanup: [["Buy stamps", true], ["Fix bike", false], ["Return library books", true], ["Plan trip", false], ["Renew passport", true]] };
-__state = persistent({ items: (seeds[p.seed] || []).map(([t, d], i) => ({ id: i + 1, text: t, done: d })) });
+__state = persistent({ items: V.items.map((i) => ({ ...i })) });
 let seq = Math.max(0, ...__state.items.map((i) => i.id));
 function render() {
   const ul = $("#list"); ul.innerHTML = "";
