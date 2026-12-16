@@ -42,8 +42,9 @@ Adapters translate every vendor's tool calls into one action set (`packages/prot
 1. observe (screenshot + accessibility summary, sized for the model);
 2. stream one model turn; execute each action as soon as it arrives;
 3. per action: resolve target → policy (allow / confirm / deny) → device → result;
-4. after a failure, later actions in the same turn are reported as not executed (the model sees exactly what ran);
-5. wait for the screen to settle, observe again, repeat until `done`, a limit, a stop or an emergency stop.
+4. just before an action runs, its landing points are checked on the live screen: an element target is looked up again (gone or relabelled fails; if it only moved, the click follows it, unless an earlier action in the same reply already acted, which makes the reply stale), and policy judges the control that is really under the point, not the one the model saw;
+5. after a failure, later actions in the same turn are reported as not executed (the model sees exactly what ran);
+6. wait for the screen to settle (skipped in realtime benchmark runs), observe again, repeat until `done`, a limit, a stop or an emergency stop.
 
 Interrupts (your message, stop, human input, emergency stop) abort the model stream; the next turn tells the model which actions had already run. Fallback models take over on errors and refusals with a note about where the previous model stopped.
 

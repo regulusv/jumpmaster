@@ -227,13 +227,14 @@ export async function main(argv: string[]): Promise<number> {
     .option("--json <file>", "write leaderboard JSON here")
     .option("--readme <file>", "update the table between the leaderboard markers in this README")
     .option("--lang <lang>", "en | zh", choice(["en", "zh"] as const), "en")
-    .action(async (dirs: string[], o: { json?: string; readme?: string; lang: "en" | "zh" }) => {
+    .option("--with-realtime", "show the Realtime and Reaction columns (their deadlines are not calibrated with real models yet)")
+    .action(async (dirs: string[], o: { json?: string; readme?: string; lang: "en" | "zh"; withRealtime?: boolean }) => {
       const records: RunRecord[] = [];
       for (const d of dirs) records.push(...parseRecords(await readFile(join(d, "records.jsonl"), "utf8")));
       const reg = buildRegistry(await config(program.opts().config));
       const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])));
       for (const x of board.excluded) console.error(dim(`left out ${x.count} record(s): ${x.reason}`));
-      const md = renderMarkdown(board, o.lang);
+      const md = renderMarkdown(board, o.lang, { realtime: o.withRealtime });
       if (o.json) await writeFile(o.json, JSON.stringify(board, null, 2) + "\n");
       if (o.readme) await writeFile(o.readme, spliceReadme(await readFile(o.readme, "utf8"), md));
       console.log(md);
@@ -423,7 +424,7 @@ async function benchRun(o: BenchRunOpts, configPath: string): Promise<number> {
   // published board comes from `bench report`, which never lists them.
   const board = buildLeaderboard(records, new Map(reg.list().map((m) => [m.ref, m])), { runsPerTask: o.runs, includeMock: true });
   await writeFile(join(o.out, "leaderboard.json"), JSON.stringify(board, null, 2) + "\n");
-  console.log("\n" + renderMarkdown(board));
+  console.log("\n" + renderMarkdown(board, "en", { realtime: true }));
   return 0;
 }
 

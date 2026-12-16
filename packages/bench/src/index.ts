@@ -12,7 +12,7 @@ export * from "./variants.ts";
 export { CANVAS_TASKS } from "./tasks/canvas.ts";
 export { MACOS_TASKS, plainText, calculatorJudge, calculatorReadouts } from "./tasks/macos.ts";
 
-export { REALTIME_TASKS, REALTIME_LIMITS } from "./tasks/realtime.ts";
+export { REALTIME_TASKS, REALTIME_LIMITS, MAX_MISSES } from "./tasks/realtime.ts";
 
 /**
  * Every task: the 30 basic ones (24 canvas, CI-reproducible, + 6 macOS-native) and the 7 realtime

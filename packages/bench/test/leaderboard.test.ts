@@ -126,6 +126,9 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
       round("a:x", () => pass, REAL, { tier: "realtime", metrics: { reactionMs: 800, interruptMs: 2500 }, ...extra });
     const full = buildLeaderboard([...round("a:x", () => true), ...rt(true)]);
     expect(full.entries[0]).toMatchObject({ tier: 1, realtimeRate: 1, reactionMs: 800, interruptMs: 2500, successRate: 1, tasksTotal: 24 });
+    // Not calibrated yet: the published table leaves the realtime columns out unless asked.
+    expect(renderMarkdown(full)).not.toContain("Reaction");
+    expect(renderMarkdown(full, "en", { realtime: true })).toContain("| 100% | 800 ms |");
     const partial = buildLeaderboard([...round("a:x", () => true), ...rt(true).filter((r) => r.task !== "R07")]);
     expect(partial.entries[0]!.tier).toBeNull();
     expect(partial.entries[0]!.incomplete.join()).toMatch(/realtime tasks partly run \(missing R07\)/);

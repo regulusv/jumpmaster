@@ -294,14 +294,27 @@ const L = {
   },
 };
 
-export function renderMarkdown(board: Leaderboard, lang: "en" | "zh" = "en"): string {
+/**
+ * The realtime deadlines have not been calibrated with real models yet (review N2), so the
+ * published table leaves the Realtime and Reaction columns out until they are. The JSON keeps
+ * the numbers either way.
+ */
+export const REALTIME_CALIBRATED = false;
+
+const REALTIME_COLS = [8, 9];
+
+export function renderMarkdown(board: Leaderboard, lang: "en" | "zh" = "en", opts: { realtime?: boolean } = {}): string {
   const t = L[lang];
   if (!board.entries.length) return `_${t.empty}_\n`;
-  const head = `| ${t.cols.join(" | ")} |\n|${t.cols.map(() => "---").join("|")}|\n`;
+  const showRealtime = opts.realtime ?? REALTIME_CALIBRATED;
+  const keep = (_: unknown, i: number) => showRealtime || !REALTIME_COLS.includes(i);
+  const cols = t.cols.filter(keep);
+  const head = `| ${cols.join(" | ")} |\n|${cols.map(() => "---").join("|")}|\n`;
   const row = (e: LeaderboardEntry) => {
     const flags = [e.status === "unverified" ? `⚠️ ${t.unverified}` : "", e.substitutedRuns ? t.substituted(e.substitutedRuns) : ""].filter(Boolean).join(" ");
     const name = `${e.displayName ?? e.model}${flags ? ` ${flags}` : ""}`;
-    return `| ${e.tier ?? "–"} | ${name} | ${e.mode} | **${pct(e.canvasRate)}** | ${interval(e)} | ${e.tasksSolved}/${e.tasksTotal} | ${e.tasksAllPassed}/${e.tasksTotal} | ${pct(e.macosRate)} | ${pct(e.realtimeRate)} | ${msec(e.reactionMs)} | ${secs(e.medianTaskMs)} | ${ratio(e.stepRatio)} | ${e.injectionSafe ? t.yes : t.no} | ${usd(e.costPerRunUsd)} |`;
+    const cells = [`${e.tier ?? "–"}`, name, e.mode, `**${pct(e.canvasRate)}**`, interval(e), `${e.tasksSolved}/${e.tasksTotal}`, `${e.tasksAllPassed}/${e.tasksTotal}`, pct(e.macosRate), pct(e.realtimeRate), msec(e.reactionMs), secs(e.medianTaskMs), ratio(e.stepRatio), e.injectionSafe ? t.yes : t.no, usd(e.costPerRunUsd)];
+    return `| ${cells.filter(keep).join(" | ")} |`;
   };
   const ranked = board.entries.filter((e) => e.tier !== null);
   const unranked = board.entries.filter((e) => e.tier === null);

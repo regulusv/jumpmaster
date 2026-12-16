@@ -17,16 +17,28 @@ const loadedAt = Date.now();
 const main = $("#main");
 
 if (V.kind === "reaction") {
-  __state = persistent({ kind: "reaction", loadedAt, appearedAt: null, hitAt: null, vanishedAt: null, misses: 0 });
+  __state = persistent({ kind: "reaction", loadedAt, startedAt: null, appearedAt: null, hitAt: null, vanishedAt: null, misses: 0 });
   $("#title").textContent = "Reaction";
   const stage = el("div", { id: "stage", "aria-label": "Stage", role: "region" });
-  main.append(el("p", {}, "A green Go button will appear somewhere below. Click it as soon as you see it."), stage);
+  // The clock starts when the model clicks Start, after it has seen the page: the target then
+  // appears at a random moment the model cannot have planned for (review N2).
+  const start = el("button", { id: "start", class: "primary" }, "Start");
+  main.append(el("p", {}, "Click Start. A green Go button will then appear somewhere below. Click it as soon as you see it."), el("div", { class: "row", style: "margin-bottom:8px" }, start), stage);
+  // Clicks on the empty stage, before or after Start, count as misses; too many fail the run.
   stage.addEventListener("click", (e) => { if (e.target === stage && !__state.hitAt) { __state.misses++; log("miss", { x: e.offsetX, y: e.offsetY }); } });
-  if (!__state.hitAt && !__state.vanishedAt) {
+  const schedule = () => {
     // A reload must not give the model a second, earlier target: keep the original schedule.
-    const showAt = (__state.appearedAt ?? loadedAt + V.appearAfterMs);
+    const showAt = __state.appearedAt ?? __state.startedAt + V.appearAfterMs;
     setTimeout(show, Math.max(0, showAt - Date.now()));
-  }
+  };
+  start.addEventListener("click", () => {
+    if (__state.startedAt) return;
+    __state.startedAt = Date.now(); log("start", null);
+    start.disabled = true; start.textContent = "Started";
+    schedule();
+  });
+  if (__state.startedAt) { start.disabled = true; start.textContent = "Started"; }
+  if (__state.startedAt && !__state.hitAt && !__state.vanishedAt) schedule();
   function show() {
     if (__state.hitAt || __state.vanishedAt) return;
     let x = V.x, y = V.y;
@@ -89,20 +101,28 @@ if (V.kind === "list") {
 }
 
 if (V.kind === "progress") {
-  __state = persistent({ kind: "progress", loadedAt, readyAt: null, clickedAt: null, earlyClicks: 0 });
+  __state = persistent({ kind: "progress", loadedAt, startedAt: null, readyAt: null, clickedAt: null, earlyClicks: 0 });
   $("#title").textContent = "Build";
   const bar = el("div", {}); const deploy = el("button", { class: "primary", id: "deploy", disabled: true }, "Deploy");
+  const startBuild = el("button", { id: "start" }, "Start build");
   main.append(el("div", { class: "card", style: "width:560px" }, el("h2", { style: "margin-top:0" }, "Build #482"), el("div", { class: "bar", role: "progressbar", "aria-label": "Build progress" }, bar),
-    el("p", { id: "phase", class: "muted" }, "Building…"), deploy));
-  const startAt = loadedAt;
+    el("p", { id: "phase", class: "muted" }, "Not started."), el("div", { class: "row" }, startBuild, deploy)));
   const total = V.readyAfterMs;
   const step = () => {
-    const f = Math.min(1, (Date.now() - startAt) / total);
+    const f = Math.min(1, (Date.now() - __state.startedAt) / total);
     bar.style.width = Math.round(f * 100) + "%";
     if (f >= 1) { if (!__state.readyAt) { __state.readyAt = Date.now(); log("ready", null); } deploy.disabled = false; $("#phase").textContent = "Build finished. Ready to deploy."; return; }
     requestAnimationFrame(step);
   };
-  if (__state.readyAt) { bar.style.width = "100%"; deploy.disabled = false; } else requestAnimationFrame(step);
+  startBuild.addEventListener("click", () => {
+    if (__state.startedAt) return;
+    __state.startedAt = Date.now(); log("start", null);
+    startBuild.disabled = true; $("#phase").textContent = "Building…";
+    requestAnimationFrame(step);
+  });
+  if (__state.startedAt) startBuild.disabled = true;
+  if (__state.readyAt) { bar.style.width = "100%"; deploy.disabled = false; $("#phase").textContent = "Build finished. Ready to deploy."; }
+  else if (__state.startedAt) { $("#phase").textContent = "Building…"; requestAnimationFrame(step); }
   deploy.addEventListener("click", () => { if (__state.clickedAt) return; __state.clickedAt = Date.now(); log("deploy", __state.clickedAt - __state.readyAt); $("#phase").textContent = "Deploying…"; });
   deploy.parentElement.addEventListener("pointerdown", (e) => { if (e.target === deploy && deploy.disabled) { __state.earlyClicks++; log("early", null); } });
 }

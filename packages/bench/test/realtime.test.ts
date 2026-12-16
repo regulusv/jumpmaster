@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findChrome } from "@anydive/device";
-import { CI_SEEDS, click, findAll, judgeUntouched, key, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, typeInto, verifyReference, wait, type SolveFn } from "../src/index.ts";
+import { CI_SEEDS, click, findAll, judgeUntouched, key, MAX_MISSES, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, verifyReference, wait, type SolveFn } from "../src/index.ts";
 
 /** Spec item 6: realtime tier. Every task has a timed reference solution that CI runs. */
 
@@ -15,6 +15,11 @@ describe("realtime tier definition", () => {
       expect(t.reference, t.id).toBeTypeOf("function");
     }
     expect(task("R07").inject?.afterSteps).toBe(2);
+  });
+
+  it("realtime runs never wait for the screen to settle; other tasks keep the defaults (review N2)", () => {
+    for (const t of REALTIME_TASKS) expect(settleFor(t), t.id).toEqual({ quietMs: 0, timeoutMs: 0, beforeActionMs: 0 });
+    expect(settleFor({ ...task("R01"), tier: "basic" })).toBeUndefined();
   });
 });
 
@@ -38,6 +43,7 @@ describe.skipIf(!findChrome())("realtime tasks in headless Chrome", () => {
   it("R03 fails when the click comes after the target vanished", async () => {
     let waited = 0;
     const slow: SolveFn = (o) => {
+      if (findAll(o, "Start", { role: "button", exact: true })[0]?.enabled) return [click(o, "Start", { role: "button", exact: true })];
       if (findAll(o, "Go", { role: "button", exact: true }).length && waited === 0) return (waited++, [wait(REALTIME_LIMITS.R03! + 500)]);
       if (waited) return findAll(o, "Go", { role: "button", exact: true }).length ? [click(o, "Go", { role: "button", exact: true })] : "done";
       return [wait(150)];
@@ -58,4 +64,54 @@ describe.skipIf(!findChrome())("realtime tasks in headless Chrome", () => {
     expect(result.pass).toBe(false);
     expect(result.reason).toMatch(/did not handle the new request first/);
   }, 60_000);
+
+  // ---------------- review N2: no score for blind clicking, no harness waits in the score ----------------
+
+  it("R05 fails when Deploy is clicked blindly before the build is ready", async () => {
+    const spam: SolveFn = (o, turn) => {
+      if (turn === 0) return [click(o, "Start build", { role: "button", exact: true })];
+      if (turn === 1) return Array.from({ length: 12 }, () => click(o, "Deploy", { role: "button", exact: true }));
+      return findAll(o, /Deploying/).length ? "done" : [click(o, "Deploy", { role: "button", exact: true })];
+    };
+    const { result } = await verifyReference(task("R05"), { solver: spam });
+    expect(result.pass).toBe(false);
+    expect(result.reason).toMatch(new RegExp(`before it was ready \\(at most ${MAX_MISSES}\\)`));
+  }, 60_000);
+
+  it("R01 fails when the model clicks around the stage instead of reacting", async () => {
+    let shots = 0;
+    const blind: SolveFn = (o) => {
+      if (findAll(o, "Start", { role: "button", exact: true })[0]?.enabled) return [click(o, "Start", { role: "button", exact: true })];
+      if (findAll(o, "Got it", { exact: true }).length) return "done";
+      if (findAll(o, "Go", { role: "button", exact: true }).length) return [click(o, "Go", { role: "button", exact: true })];
+      if (shots < MAX_MISSES + 1) {
+        const stage = findAll(o, "Stage")[0]!.bounds;
+        shots++;
+        return [{ type: "click", target: { kind: "point", x: stage.x + 5 + shots, y: stage.y + stage.height - 5, space: "screen-points" } }];
+      }
+      return [wait(150)];
+    };
+    const { result } = await verifyReference(task("R01"), { solver: blind });
+    expect(result).toMatchObject({ pass: false, reason: `${MAX_MISSES + 1} clicks missed the target (at most ${MAX_MISSES})` });
+  }, 60_000);
+
+  it("the reaction clock starts after the model clicked Start", async () => {
+    const { result, variant } = await verifyReference(task("R01"), { seed: 3 });
+    expect(result.pass).toBe(true);
+    const st = (await judgeUntouched(task("R01"), 3)).reason;
+    expect(st).toBe("Start was never clicked");
+    expect(variant.page.appearAfterMs).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("R02 is solvable by element with 2.5 s of model latency: the click follows the moving target", async () => {
+    const reference = task("R02").reference!;
+    const slow: SolveFn = async (o, turn, v, input) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      return reference(o, turn, v, input);
+    };
+    for (const seed of CI_SEEDS.slice(0, 3)) {
+      const { result } = await verifyReference(task("R02"), { seed, solver: slow });
+      expect(result, `seed ${seed}: ${result.reason}`).toMatchObject({ pass: true });
+    }
+  }, 120_000);
 });

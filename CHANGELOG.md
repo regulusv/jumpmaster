@@ -21,3 +21,6 @@ First developer preview (milestone M1).
   - Fast loop (`--fast-loop`): frames only on change, smallest frame, stable cached prompt, at most 3 actions per reply, rest dropped when the screen drifts. It is its own leaderboard mode.
   - Local reflexes for interactive use: "scroll down", "copy", "switch window" and similar run without a model call, through the policy engine.
   - M02 (Calculator) now checks the result shown in Calculator, not only the model's answer.
+- Fixes from the second review (before the preview went public):
+  - Every action's landing point is re-checked on the live screen just before it runs. An element that is gone, relabelled, or moved after an earlier action in the same reply stops the reply; policy judges the control really under the point.
+  - Realtime tier: reaction and build tasks start their clock at a Start button; more than 2 blind or wrong clicks fail; realtime runs never wait for the screen to settle; the Realtime and Reaction columns stay out of the published table until the deadlines are calibrated with real models.

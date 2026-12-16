@@ -3,6 +3,7 @@ import {
   describeAction,
   EFFECTFUL_ACTIONS,
   rectCenter,
+  rectContains,
   type Action,
   type AxElement,
   type CallResult,
@@ -15,6 +16,7 @@ import {
   type ObserveOptions,
   type Pilot,
   type PilotEvent,
+  type Point,
   type SessionEvent,
   type SessionOutcome,
   type Target,
@@ -77,7 +79,13 @@ export interface SessionOptions {
   timeoutMs?: number;
   maxCostUsd?: number;
   confirmCountdownMs?: number;
-  settle?: { quietMs: number; timeoutMs: number };
+  /**
+   * Waits for the screen to settle: before each turn's observation (quietMs, timeoutMs), and before
+   * a later action in the same reply (beforeActionMs, default 500). 0 skips the wait. Realtime
+   * benchmark tasks use 0 everywhere: their pages never settle, and the wait would count against
+   * the model.
+   */
+  settle?: { quietMs: number; timeoutMs: number; beforeActionMs?: number };
   /** Resume automatically this long after the last human input. undefined = wait for resume(). */
   autoResumeAfterMs?: number;
   /**
@@ -273,7 +281,7 @@ export class Session {
           this.sm.to("planning", "next turn");
         }
         const settle = this.opts.settle ?? { quietMs: 150, timeoutMs: 3000 };
-        await this.opts.device.waitForStable(settle);
+        if (settle.timeoutMs > 0) await this.opts.device.waitForStable({ quietMs: settle.quietMs, timeoutMs: settle.timeoutMs });
         obs = await this.#observe("turn");
       }
     } catch (err) {
@@ -607,7 +615,8 @@ export class Session {
     // actions in this turn may have moved focus (click a password field, then type).
     let live: Observation;
     try {
-      if (ctl.effects) await dev.waitForStable({ quietMs: 50, timeoutMs: 500 });
+      const before = this.opts.settle?.beforeActionMs ?? 500;
+      if (ctl.effects && before > 0) await dev.waitForStable({ quietMs: 50, timeoutMs: before });
       live = await dev.observe({ frame: false, accessibility: true, maxElements: this.opts.observe.maxElements });
     } catch (err) {
       return fail(`Could not check the screen before acting: ${errorMessage(err)}`);
@@ -615,6 +624,14 @@ export class Session {
     if (this.opts.fastLoop && ctl.effects) {
       const drift = screenDrift(ref, live, a);
       if (drift) return fail(`Not executed: ${drift} after your previous action, so the rest of your reply was dropped. Look at the new screen.`);
+    }
+    // Where the action lands, on the live screen: re-locate element targets, hit-test every
+    // landing point, and judge by the control that is really there (review N1).
+    if (device) {
+      const landed = await this.#recheckLanding(a, ref, live, device, focusFirst, element, dropElement, !!ctl.effects);
+      if (!landed.ok) return fail(`Not executed: ${landed.message}. The rest of your reply was dropped. Look at the new screen.`);
+      element = landed.element;
+      dropElement = landed.dropElement;
     }
     const decision = await this.opts.policy.decide({
       action: a,
@@ -663,6 +680,75 @@ export class Session {
     const out: Omit<CallResult, "callId"> = { ok: true, text: notes.length ? `OK (${notes.join("; ")})` : "OK" };
     if (acknowledged !== undefined) out.acknowledgedSafety = acknowledged;
     return out;
+  }
+
+  /**
+   * Re-check where an effectful action lands, just before it runs. Resolution used the screen the
+   * model planned on; earlier actions in the same reply, or the page itself, may have changed it
+   * since (a menu opened, a list moved). For each landing point (click, move, focus-before-type,
+   * targeted scroll, both ends of a drag):
+   * - an element target is looked up again by id; gone or relabelled fails. If it only moved, the
+   *   point follows it, unless an earlier action of this reply already acted (then the reply's
+   *   plan is stale and the rest is dropped);
+   * - the point is hit-tested on the live screen, and the control found there is what policy
+   *   judges. If it is not the control the model aimed at, the action fails.
+   * Mutates the device inputs' points when an element is followed.
+   */
+  async #recheckLanding(
+    a: Action,
+    ref: Observation,
+    live: Observation,
+    device: DeviceActionInput,
+    focusFirst: DeviceActionInput | undefined,
+    element: AxElement | undefined,
+    dropElement: AxElement | undefined,
+    afterEffects: boolean,
+  ): Promise<{ ok: true; element?: AxElement; dropElement?: AxElement } | { ok: false; message: string }> {
+    type Slot = { get: () => Point; set: (p: Point) => void; target?: Target; planned?: AxElement; drop?: boolean };
+    const slots: Slot[] = [];
+    const at = (d: DeviceActionInput) => ({ get: () => (d as { at: Point }).at, set: (p: Point) => ((d as { at: Point }).at = p) });
+    if ((a.type === "click" || a.type === "move") && "at" in device) slots.push({ ...at(device), target: a.target, planned: element });
+    else if (a.type === "type" && focusFirst) slots.push({ ...at(focusFirst), target: a.target, planned: element });
+    else if (a.type === "scroll" && a.target && "at" in device) slots.push({ ...at(device), target: a.target, planned: element });
+    else if (a.type === "drag" && device.type === "drag") {
+      slots.push({ get: () => device.from, set: (p) => (device.from = p), target: a.from, planned: element });
+      slots.push({ get: () => device.to, set: (p) => (device.to = p), target: a.to, planned: dropElement, drop: true });
+    }
+    if (!slots.length) return { ok: true, element, dropElement };
+
+    const out = { element, dropElement };
+    for (const slot of slots) {
+      let planned = slot.planned;
+      // Element and description targets name a control: find it again on the live screen. A page
+      // that re-renders gives the same control a new id, so fall back to the one live element
+      // with the same role and label.
+      if (planned && slot.target && slot.target.kind !== "point") {
+        const p0 = planned;
+        const twins = live.elements?.filter((e) => e.role === p0.role && e.label === p0.label) ?? [];
+        const now = live.elements?.find((e) => e.id === p0.id) ?? (twins.length === 1 ? twins[0] : undefined);
+        if (!now) return { ok: false, message: twins.length > 1 ? `${describeElement(p0)} is no longer unique on screen` : `${describeElement(p0)} is no longer on screen` };
+        if (now.role !== p0.role || now.label !== p0.label) return { ok: false, message: `element ${p0.id} is now ${describeElement(now)}, not ${describeElement(p0)}` };
+        const before = ref.elements?.find((e) => e.id === p0.id)?.bounds ?? p0.bounds;
+        const moved = before.x !== now.bounds.x || before.y !== now.bounds.y || before.width !== now.bounds.width || before.height !== now.bounds.height;
+        if (moved) {
+          if (afterEffects) return { ok: false, message: `${describeElement(p0)} moved after your previous action` };
+          slot.set(rectCenter(now.bounds));
+        }
+        planned = now;
+      }
+      const under = (await this.opts.device.elementAt(slot.get())) ?? undefined;
+      if (!sameControl(planned, under)) {
+        const there = under ? describeElement(under) : "nothing";
+        // A point target on a screen that changed by itself (first action of a reply): the model
+        // chose the point, so judge by what is there now. After an earlier action, the plan is stale.
+        if (slot.target?.kind === "point" && !afterEffects) {
+          /* keep going, judged by `under` */
+        } else return { ok: false, message: `at that point there is now ${there}, not ${planned ? describeElement(planned) : "empty space"}` };
+      }
+      if (slot.drop) out.dropElement = under ?? planned;
+      else out.element = under ?? planned;
+    }
+    return { ok: true, ...out };
   }
 
   /** Run a local reflex through the normal action path (resolve, policy, confirm, device). */
@@ -842,4 +928,12 @@ export function screenDrift(planned: Observation, live: Observation, a: Action):
     if (before && after && (before.role !== after.role || before.label !== after.label)) return `element ${id} is now "${after.label}", not "${before.label}"`;
   }
   return undefined;
+}
+
+/** Same control: same id, or (ids differ between hit-test and tree) same role and label, or one inside the other. */
+function sameControl(a: AxElement | undefined, b: AxElement | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  if (a.id === b.id) return true;
+  if (a.role === b.role && a.label === b.label && rectContains(a.bounds, rectCenter(b.bounds))) return true;
+  return b.parent === a.id || a.parent === b.id;
 }

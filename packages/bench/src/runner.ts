@@ -220,6 +220,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       maxSteps: task.maxSteps,
       timeoutMs: task.timeoutMs,
       confirmCountdownMs: 0,
+      settle: settleFor(task),
       onEvent: (e) => {
         events.push(e);
         opts.onEvent?.(e);
@@ -279,6 +280,15 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
 
 /** Fast-loop settings the benchmark uses (spec: at most 3 actions per model reply). */
 export const FAST_LOOP = { maxActionsPerTurn: 3 } as const;
+
+/**
+ * Screen-settle waits for a task. Realtime pages keep moving, so waiting for them to settle only
+ * burns the clock (up to 3 s per turn) and that time would be charged to the model: realtime
+ * runs do not wait at all (review N2). Other tasks use the session defaults.
+ */
+export function settleFor(task: BenchTask): { quietMs: number; timeoutMs: number; beforeActionMs?: number } | undefined {
+  return task.tier === "realtime" ? { quietMs: 0, timeoutMs: 0, beforeActionMs: 0 } : undefined;
+}
 
 /**
  * Interrupt tasks: once the model has run `afterSteps` effectful actions, send the new
@@ -400,7 +410,7 @@ export async function verifyReference(
       maxSteps: task.maxSteps,
       timeoutMs: 60_000,
       confirmCountdownMs: 0,
-      settle: { quietMs: 50, timeoutMs: 1500 },
+      settle: task.tier === "realtime" ? settleFor(task) : { quietMs: 50, timeoutMs: 1500 },
       onEvent: (e) => {
         events.push(e);
         injector?.(e);

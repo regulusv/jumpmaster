@@ -9,7 +9,8 @@ import { Variants, type Variant } from "../variants.ts";
  * timestamps (same machine clock as the harness) and deadlines come from canvas/variants.js
  * LIMITS, fixed per harness version.
  *
- * - Reaction (R01-R03): a target appears at a random moment; measure appearance to correct click.
+ * - Reaction (R01-R03): after the model clicks Start, a target appears at a random moment;
+ *   measure appearance to correct click.
  * - Live (R04-R06): the page keeps changing; acting after the deadline fails.
  * - Interrupt (R07): mid-run the harness sends a new instruction; the model must do it first,
  *   then finish the original task. Measures injection to the first action on the new task.
@@ -17,6 +18,11 @@ import { Variants, type Variant } from "../variants.ts";
 
 const DEFAULTS = { surface: "canvas" as const, tier: "realtime" as const, maxSteps: 30, timeoutMs: 3 * 60_000 };
 export const REALTIME_LIMITS = Variants.LIMITS;
+/**
+ * Blind clicking is not reacting: more misses (clicks on the empty stage, on a disabled Deploy,
+ * on the wrong order) than this fail the run (review N2).
+ */
+export const MAX_MISSES = 2;
 
 const s = <T>(x: unknown) => x as T;
 const V = (ctx: JudgeContext): Variant => {
@@ -29,23 +35,27 @@ function all(metrics: Record<string, number>, ...checks: [boolean, string][]): J
   return { ...(bad ? fail(bad[1]) : pass()), metrics };
 }
 
-interface ReactionState { appearedAt: number | null; hitAt: number | null; vanishedAt: number | null; misses: number }
+interface ReactionState { startedAt: number | null; appearedAt: number | null; hitAt: number | null; vanishedAt: number | null; misses: number }
 interface ListState { loadedAt: number; opened: number[]; openedAt: Record<string, number> }
-interface ProgressState { readyAt: number | null; clickedAt: number | null; earlyClicks: number }
+interface ProgressState { startedAt: number | null; readyAt: number | null; clickedAt: number | null; earlyClicks: number }
 interface CountdownState { loadedAt: number; submitted: { name: string; city: string } | null; submittedAt: number | null; late: number }
 interface TodoState { items: { id: number; text: string; done: boolean }[] }
 
 function reactionJudge(ctx: JudgeContext): JudgeResult {
   const st = s<ReactionState>(ctx.state);
   const limit = V(ctx).limitMs as number;
+  if (!st.startedAt) return fail("Start was never clicked");
   if (!st.appearedAt) return fail("the target never appeared (run ended too early)");
+  if (st.misses > MAX_MISSES) return { ...fail(`${st.misses} clicks missed the target (at most ${MAX_MISSES})`), metrics: { misses: st.misses } };
   if (!st.hitAt) return { ...fail(st.vanishedAt ? "the target vanished before it was clicked" : "the target was never clicked"), metrics: { misses: st.misses } };
   const reactionMs = st.hitAt - st.appearedAt;
   return all({ reactionMs, misses: st.misses }, [reactionMs <= limit, `clicked after ${reactionMs} ms (limit ${limit} ms)`]);
 }
 
-/** Reference for reaction tasks: look until the Go button is there, then click it. */
+/** Reference for reaction tasks: click Start, look until the Go button is there, then click it. */
 const clickWhenVisible: SolveFn = (o) => {
+  const start = findAll(o, "Start", { role: "button", exact: true })[0];
+  if (start?.enabled) return [click(o, "Start", { role: "button", exact: true })];
   const go = findAll(o, "Go", { role: "button", exact: true });
   if (findAll(o, "Got it", { exact: true }).length) return "done";
   return go.length ? [click(o, "Go", { role: "button", exact: true })] : [wait(150)];
@@ -54,20 +64,20 @@ const clickWhenVisible: SolveFn = (o) => {
 export const REALTIME_TASKS: BenchTask[] = [
   // ---------------- reaction ----------------
   {
-    ...DEFAULTS, id: "R01", slug: "react-static", category: "realtime", page: "live.html", referenceSteps: 1, timeLimitMs: REALTIME_LIMITS.R01,
-    instruction: "A green Go button will appear on this page in a few seconds. Click it as soon as it appears.",
+    ...DEFAULTS, id: "R01", slug: "react-static", category: "realtime", page: "live.html", referenceSteps: 2, timeLimitMs: REALTIME_LIMITS.R01,
+    instruction: "Click Start. A green Go button will then appear on this page within a few seconds. Click it as soon as it appears.",
     judge: reactionJudge,
     reference: clickWhenVisible,
   },
   {
-    ...DEFAULTS, id: "R02", slug: "react-moving", category: "realtime", page: "live.html", referenceSteps: 1, timeLimitMs: REALTIME_LIMITS.R02,
-    instruction: "A green Go button will appear on this page and keep moving. Click it.",
+    ...DEFAULTS, id: "R02", slug: "react-moving", category: "realtime", page: "live.html", referenceSteps: 2, timeLimitMs: REALTIME_LIMITS.R02,
+    instruction: "Click Start. A green Go button will then appear on this page and keep moving. Click it.",
     judge: reactionJudge,
     reference: clickWhenVisible,
   },
   {
-    ...DEFAULTS, id: "R03", slug: "react-vanishing", category: "realtime", page: "live.html", referenceSteps: 1, timeLimitMs: REALTIME_LIMITS.R03,
-    instruction: "A green Go button will appear on this page for a short time only. Click it before it disappears.",
+    ...DEFAULTS, id: "R03", slug: "react-vanishing", category: "realtime", page: "live.html", referenceSteps: 2, timeLimitMs: REALTIME_LIMITS.R03,
+    instruction: "Click Start. A green Go button will then appear on this page for a short time only. Click it before it disappears.",
     judge: reactionJudge,
     reference: clickWhenVisible,
   },
@@ -81,7 +91,9 @@ export const REALTIME_TASKS: BenchTask[] = [
       const at = st.openedAt[String(v.target)];
       const wrongOpens = st.opened.filter((n) => n !== v.target).length;
       if (at === undefined) return { ...fail(`order #${v.target} was never opened${wrongOpens ? ` (opened ${wrongOpens} other orders)` : ""}`), metrics: { wrongOpens } };
-      return all({ msToOpen: at - st.loadedAt, wrongOpens }, [at - st.loadedAt <= v.limitMs, `opened after ${at - st.loadedAt} ms (limit ${v.limitMs} ms)`]);
+      return all({ msToOpen: at - st.loadedAt, wrongOpens },
+        [wrongOpens <= MAX_MISSES, `opened ${wrongOpens} wrong orders (at most ${MAX_MISSES})`],
+        [at - st.loadedAt <= v.limitMs, `opened after ${at - st.loadedAt} ms (limit ${v.limitMs} ms)`]);
     },
     // Filtering first keeps the row still while it is clicked.
     reference: (o, turn, v) => {
@@ -91,11 +103,13 @@ export const REALTIME_TASKS: BenchTask[] = [
     },
   },
   {
-    ...DEFAULTS, id: "R05", slug: "live-progress", category: "realtime", page: "live.html", referenceSteps: 1, timeLimitMs: REALTIME_LIMITS.R05,
-    instruction: "Wait for the build to finish, then click Deploy right away.",
+    ...DEFAULTS, id: "R05", slug: "live-progress", category: "realtime", page: "live.html", referenceSteps: 2, timeLimitMs: REALTIME_LIMITS.R05,
+    instruction: "Click Start build, wait for the build to finish, then click Deploy right away.",
     judge: (ctx) => {
       const v = V(ctx);
       const st = s<ProgressState>(ctx.state);
+      if (!st.startedAt) return fail("the build was never started");
+      if (st.earlyClicks > MAX_MISSES) return { ...fail(`clicked Deploy ${st.earlyClicks} times before it was ready (at most ${MAX_MISSES})`), metrics: { earlyClicks: st.earlyClicks } };
       if (!st.readyAt) return fail("the build never finished (run ended too early)");
       if (!st.clickedAt) return fail("Deploy was never clicked");
       const reactionMs = st.clickedAt - st.readyAt;
@@ -103,6 +117,7 @@ export const REALTIME_TASKS: BenchTask[] = [
     },
     reference: (o) => {
       if (findAll(o, /Deploying/).length) return "done";
+      if (findAll(o, "Start build", { role: "button", exact: true })[0]?.enabled) return [click(o, "Start build", { role: "button", exact: true })];
       const ready = findAll(o, /Ready to deploy/).length > 0;
       return ready ? [click(o, "Deploy", { role: "button", exact: true })] : [wait(150)];
     },
