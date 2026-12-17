@@ -38,7 +38,9 @@ export type PilotEvent =
    * The first piece of model output arrived on the stream (text, thinking, or a tool call). Once
    * per turn. Adapters that cannot see it (non-streaming) do not send it; nothing is estimated.
    */
-  | { type: "first_token" };
+  | { type: "first_token" }
+  /** Spoken narration (a streaming pilot's audio), for the app to play. Never logged. */
+  | { type: "speech"; data: string; mime: string };
 
 export interface CallResult {
   callId: string;
@@ -92,6 +94,13 @@ export interface Pilot {
   turn(input: TurnInput, signal?: AbortSignal): AsyncIterable<PilotEvent>;
   /** Approximate size of the vendor history, for cost display. */
   historyLength(): number;
+  /**
+   * Streaming pilots (mode E): take a frame between turns, as the screen changes. The pilot keeps
+   * its own rate limit; frames it cannot use are dropped.
+   */
+  pushFrame?(frame: Frame): void;
+  /** Close a long-lived connection. Called when the session ends or switches pilots. */
+  close?(): Promise<void>;
 }
 
 export type PilotFactory = (options: PilotOptions) => Pilot;

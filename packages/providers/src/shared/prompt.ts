@@ -21,12 +21,18 @@ export function systemPrompt(opts: { mode: DrivingMode; environment?: string; ex
     "- Sending messages, posting, paying, purchasing, deleting and submitting forms may need the user's confirmation; the computer will ask them. Do not try to work around a declined confirmation.",
     "- Stay within the apps and sites the task needs.",
   ];
-  if (opts.mode === "vision") {
+  if (opts.mode === "vision" || opts.mode === "stream") {
     lines.push(
       "",
       "Targets: give coordinates in " +
         spaceDescription(opts.space ?? "image-pixels") +
         ", or an element id from the element list when one matches. Add `expect` with the label you intend to hit; the computer checks it before clicking.",
+    );
+  }
+  if (opts.mode === "stream") {
+    lines.push(
+      "",
+      "You are on a live connection. Screen frames arrive as the screen changes, at most one a second; the newest frame is the current screen. Each action's result comes back with the frame after it. Call one action at a time unless the next ones cannot depend on what the screen shows. While you work, say in a few words what you are doing; the user hears you. When the task is done, call done.",
     );
   }
   if (opts.mode === "text") {

@@ -127,6 +127,22 @@ export const BUILTIN_MODELS: ModelCapabilitiesInput[] = [
     notes: "Verified by a full canvas run with a real key (2026-12-16). Paid list price. Free tier costs nothing.",
     pricing: { inputPerMTok: 0.3, outputPerMTok: 2.5, cacheReadPerMTok: 0.03, currency: "USD", asOf: AS_OF },
   }),
+  // Streaming (mode E): one Live API session per task, frames pushed as the screen changes.
+  gemini("gemini-3.8-live", {
+    displayName: "Gemini 3.8 Live",
+    adapter: "gemini-live",
+    inputModalities: ["text", "image", "audio", "video-frames"],
+    actionInterfaces: ["live-function-calling"],
+    image: { maxLongEdge: 1536, preferredLongEdge: 1024 },
+    multipleActionsPerTurn: false,
+    reasoning: undefined,
+    safetySignals: [],
+    realtime: { transport: "websocket", maxFps: 1, maxSessionSeconds: 120 },
+    conformance: "untested",
+    status: "unverified",
+    notes:
+      "Name from the Live API capabilities guide (2026-11). Answers in audio only; the words come back as a transcription. At most 1 frame/s; audio+video sessions last 2 minutes unless resumed. Adapter tested only with recorded messages. No list price recorded.",
+  }),
 
   // --- OpenAI-compatible: vision (mode C) and text-only (mode D). Base URLs and names are placeholders to confirm. ---
   compat("deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY", false, { displayName: "DeepSeek (chat)" }),

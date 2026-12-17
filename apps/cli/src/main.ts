@@ -93,7 +93,7 @@ export async function main(argv: string[]): Promise<number> {
     .argument("<task...>", "what to do, in plain words")
     .option("-m, --model <ref>", "model, e.g. anthropic:claude-opus-5-5 (default from config)")
     .option("--fallback <ref>", "fallback model (repeatable)", collect, [])
-    .option("--mode <mode>", "auto | native | vision | text", choice(["auto", "native", "vision", "text"] as const))
+    .option("--mode <mode>", "auto | stream | native | vision | text (stream: one live connection, e.g. gemini:gemini-3.8-live)", choice(["auto", "stream", "native", "vision", "text"] as const))
     .option("--reasoning <level>", "fast | default | thorough", choice(["fast", "default", "thorough"] as const))
     .option("-d, --device <kind>", "macos | browser | fake", choice(["macos", "browser", "fake"] as const))
     .option("--url <url>", "browser device: start page")
@@ -304,6 +304,16 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
     const slotOpts = { mode, reasoning, environment, systemPrompt: cfg.pilot.system_prompt, fastLoop };
     const slots = [await slotFor(primary, slotOpts)];
     for (const f of fallbacks) {
+      // A streaming primary falls back to an ordinary turn-based model in its own best mode.
+      if (mode === "stream") {
+        try {
+          const m = chooseMode(f, "auto", { deviceHasAx: hello.capabilities.accessibilityTree }).mode;
+          slots.push(await slotFor(f, { ...slotOpts, mode: m, fastLoop: undefined }));
+        } catch (err) {
+          console.log(yellow(`skipping fallback ${f.ref}: ${(err as Error).message}`));
+        }
+        continue;
+      }
       if (!supportedModes(f).includes(mode)) {
         console.log(yellow(`skipping fallback ${f.ref}: it cannot drive in ${mode} mode`));
         continue;
@@ -324,6 +334,7 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
       confirmer: ttyConfirmer({ yes: o.yes }),
       observe: observeOptionsFor(primary, mode, { fastLoop: !!fastLoop }),
       fastLoop,
+      stream: mode === "stream" ? { fps: primary.realtime?.maxFps ?? 1 } : undefined,
       reflexes: o.reflexes !== false && s.reflexes,
       maxSteps: o.maxSteps ?? s.max_steps,
       maxTurns: s.max_turns,

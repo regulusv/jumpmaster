@@ -17,7 +17,7 @@ export const ConfigSchema = z.object({
     .object({
       model: ModelRef.default("anthropic:claude-opus-5-5"),
       fallback: z.array(ModelRef).default([]),
-      mode: z.enum(["auto", "native", "vision", "text"]).default("auto"),
+      mode: z.enum(["auto", "stream", "native", "vision", "text"]).default("auto"),
       reasoning: z.enum(["fast", "default", "thorough"]).default("default"),
       system_prompt: z.string().optional(),
       /** Fast loop (native, vision, text): frames only on change, smallest frame, at most 3 actions per reply. */

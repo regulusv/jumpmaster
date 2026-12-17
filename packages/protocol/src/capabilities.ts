@@ -8,6 +8,7 @@ import { CoordinateSpaceSchema } from "./geometry.ts";
 
 export const DrivingModeSchema = z.enum([
   "realtime", // A: duplex audio + frames + async function calls (v0.2)
+  "stream", // E: one long connection; frames pushed as the screen changes, actions come back on it
   "native", // B: the vendor's own computer-use tool
   "vision", // C: image input + function calling / JSON
   "text", // D: text only, acts on accessibility element ids
@@ -19,6 +20,7 @@ export const ActionInterfaceSchema = z.enum([
   "openai-computer", // Responses API `computer` tool
   "gemini-computer-use", // computer_use tool, desktop environment
   "function-calling", // generic tools / function calling
+  "live-function-calling", // function calling on a live (bidirectional streaming) session only
   "json-in-text", // JSON object in the text reply
 ]);
 export type ActionInterface = z.infer<typeof ActionInterfaceSchema>;
@@ -33,7 +35,7 @@ export const ModelCapabilitiesSchema = z.object({
   model: z.string(),
   displayName: z.string().optional(),
   /** Adapter that speaks this model's protocol. */
-  adapter: z.enum(["anthropic", "openai", "gemini", "openai-compatible", "mock"]),
+  adapter: z.enum(["anthropic", "openai", "gemini", "gemini-live", "openai-compatible", "mock"]),
   baseUrl: z.string().url().optional(),
   /** Environment variable holding the API key. Absent for local servers. */
   apiKeyEnv: z.string().optional(),
@@ -86,7 +88,7 @@ export const ModelCapabilitiesSchema = z.object({
 export type ModelCapabilities = z.infer<typeof ModelCapabilitiesSchema>;
 export type ModelCapabilitiesInput = z.input<typeof ModelCapabilitiesSchema>;
 
-const MODE_ORDER: DrivingMode[] = ["realtime", "native", "vision", "text"];
+const MODE_ORDER: DrivingMode[] = ["realtime", "stream", "native", "vision", "text"];
 
 /** Which driving modes this model can support, best first. */
 export function supportedModes(c: ModelCapabilities): DrivingMode[] {
@@ -94,6 +96,7 @@ export function supportedModes(c: ModelCapabilities): DrivingMode[] {
   const has = (i: ActionInterface) => c.actionInterfaces.includes(i);
   const image = c.inputModalities.includes("image");
   if (c.realtime && c.inputModalities.includes("audio") && image) out.push("realtime");
+  if (c.realtime && c.inputModalities.includes("video-frames") && has("live-function-calling")) out.push("stream");
   if (image && (has("anthropic-computer-toolset") || has("openai-computer") || has("gemini-computer-use")))
     out.push("native");
   if (image && (has("function-calling") || has("json-in-text"))) out.push("vision");
@@ -110,15 +113,19 @@ export interface ModeChoice {
 
 /**
  * Pick the requested mode, or the best mode at or below it. Realtime is v0.2 and is skipped
- * unless `allowRealtime` is set.
+ * unless `allowRealtime` is set; streaming (mode E) only when asked for by name or `allowStream`.
  */
 export function chooseMode(
   c: ModelCapabilities,
   requested: DrivingMode | "auto" = "auto",
-  opts: { allowRealtime?: boolean; deviceHasAx?: boolean } = {},
+  opts: { allowRealtime?: boolean; allowStream?: boolean; deviceHasAx?: boolean } = {},
 ): ModeChoice {
   const modes = supportedModes(c).filter(
-    (m) => (m !== "realtime" || opts.allowRealtime) && (m !== "text" || opts.deviceHasAx !== false),
+    (m) =>
+      (m !== "realtime" || opts.allowRealtime) &&
+      // Streaming is picked when asked for by name (or by the app), never by "auto" in the CLI and benchmark.
+      (m !== "stream" || opts.allowStream || requested === "stream") &&
+      (m !== "text" || opts.deviceHasAx !== false),
   );
   if (modes.length === 0) {
     throw new Error(

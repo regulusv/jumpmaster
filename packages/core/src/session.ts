@@ -101,8 +101,16 @@ export interface SessionOptions {
   fastLoop?: FastLoopOptions;
   /** Local reflexes ("scroll down", "copy") run without a model call, through policy. Interactive use only. */
   reflexes?: boolean;
+  /**
+   * Streaming (mode E): look at the screen `fps` times a second while the run is active and push
+   * changed frames to pilots that take them (pushFrame). The frames also go to onObservation as
+   * "stream", which the app uses as its live view. Not used by the benchmark.
+   */
+  stream?: { fps: number };
+  /** A pilot's spoken narration (base64 audio). Never written to the event log. */
+  onSpeech?: (data: string, mime: string) => void;
   onEvent?: (e: SessionEvent) => void;
-  onObservation?: (o: Observation, purpose: "turn" | "screenshot" | "zoom") => void;
+  onObservation?: (o: Observation, purpose: "turn" | "screenshot" | "zoom" | "stream") => void;
   now?: () => number;
 }
 
@@ -189,6 +197,7 @@ export class Session {
     this.#unsub = this.opts.device.onEvent((e) => this.#onDeviceEvent(e));
     signal?.addEventListener("abort", () => this.stop(), { once: true });
     this.#pilot = this.opts.pilots[0]!.create();
+    const stopPump = this.#startFramePump();
     this.#emit({
       type: "session_start",
       at: started,
@@ -273,7 +282,10 @@ export class Session {
             note = [note, "The screen has not changed since your last screenshot."].filter(Boolean).join(" ");
           }
         }
-        if (turnObs.frame) this.#lastSentFrame = turnObs.frame.data;
+        if (turnObs.frame) {
+          this.#lastSentFrame = turnObs.frame.data;
+          this.#lastPushed = { data: turnObs.frame.data, at: this.#now() };
+        }
 
         const turn = await this.#runTurn({ instruction, observation: turnObs, results, note }, obs);
         instruction = undefined;
@@ -307,6 +319,8 @@ export class Session {
       this.#emit({ type: "error", at: this.#now(), message: outcome.summary });
     } finally {
       this.#flushStep();
+      stopPump();
+      await this.#pilot?.close?.().catch(() => {});
       this.#unsub?.();
       if (this.sm.state !== "estopped" && this.sm.can("done")) this.sm.to("done", outcome?.status);
     }
@@ -399,6 +413,9 @@ export class Session {
             break;
           case "first_token":
             firstTokenAt ??= this.#now();
+            break;
+          case "speech":
+            this.opts.onSpeech?.(ev.data, ev.mime);
             break;
           case "action": {
             sawAction = true;
@@ -859,6 +876,7 @@ export class Session {
   #switchPilot(reason: string): boolean {
     if (this.#pilotIndex + 1 >= this.opts.pilots.length) return false;
     const from = this.#pilot!.ref;
+    void this.#pilot!.close?.().catch(() => {});
     this.#pilotIndex++;
     this.#pilot = this.opts.pilots[this.#pilotIndex]!.create();
     this.#emit({ type: "pilot_fallback", at: this.#now(), from, to: this.#pilot.ref, reason });
@@ -896,6 +914,41 @@ export class Session {
       }
       this.#flushStep();
     }
+  }
+
+  /** The last frame handed to the pilot (turn or stream), so the pump does not send it twice. */
+  #lastPushed: { data: string; at: number } | undefined;
+
+  /** Streaming: watch the screen while the run is active and push changed frames. Returns stop(). */
+  #startFramePump(): () => void {
+    const fps = this.opts.stream?.fps ?? 0;
+    if (fps <= 0) return () => {};
+    const every = 1000 / fps;
+    let stopped = false;
+    const stop = new AbortController();
+    void (async () => {
+      while (!stopped) {
+        await sleep(every, stop.signal);
+        if (stopped) break;
+        // Nothing to watch while the user has control or after an emergency stop.
+        if (this.sm.state === "paused" || this.#isEstopped()) continue;
+        if (this.#lastPushed && this.#now() - this.#lastPushed.at < every) continue;
+        try {
+          const o = await this.opts.device.observe({ ...this.opts.observe, accessibility: false, marks: false });
+          if (stopped || !o.frame) continue;
+          this.opts.onObservation?.(o, "stream");
+          if (o.frame.data === this.#lastPushed?.data || !this.#pilot?.pushFrame) continue;
+          this.#lastPushed = { data: o.frame.data, at: this.#now() };
+          this.#pilot.pushFrame(o.frame);
+        } catch {
+          // A missed frame is not an error: the next turn observes again.
+        }
+      }
+    })();
+    return () => {
+      stopped = true;
+      stop.abort();
+    };
   }
 
   #flushStep(): void {
