@@ -2,104 +2,69 @@
 
 # 🪂 Jumpmaster
 
-### Let any model drive your computer. See its scores before you let it jump.
+### Open-source Skydive. Bring any model.
 
-**The open-source, model-agnostic alternative to OpenAI Skydive, with a public leaderboard that measures every model on the same tasks.**
+**Tell your computer what to do. Jumpmaster looks at the screen and drives the mouse and keyboard until it's done, with Claude, GPT, Gemini, Qwen, DeepSeek, or a model running on your own machine.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Status: developer preview](https://img.shields.io/badge/status-developer%20preview-orange)
 ![Models: any](https://img.shields.io/badge/models-Claude%20·%20GPT%20·%20Gemini%20·%20Qwen%20·%20DeepSeek%20·%20local-8A2BE2)
-![Tests: 187 passing](https://img.shields.io/badge/tests-187%20passing-brightgreen)
+![Tests: 189 passing](https://img.shields.io/badge/tests-189%20passing-brightgreen)
 
-[中文](README.zh-CN.md) · [Leaderboard](#-leaderboard) · [Quick start](#-quick-start) · [How scoring works](docs/benchmark.md) · [Add a model](docs/adding-a-model.md) · [Roadmap](#-roadmap)
+[中文](README.zh-CN.md) · [Quick start](#-quick-start) · [What works today](#-what-works-today) · [Any model](#-any-model-three-ways-to-drive) · [Model scores](#-bonus-know-which-model-to-trust) · [Roadmap](#%EF%B8%8F-roadmap)
 
-<img src="docs/media/demo.gif" width="760" alt="Jumpmaster demo: Gemini 3.5 Flash-Lite moves kanban cards, fills a form, and ignores a prompt injection">
+<img src="docs/media/demo.gif" width="760" alt="Jumpmaster: Gemini 3.5 Flash-Lite moves kanban cards, fills in a form, and ignores a prompt injection hidden in an email">
 
-<sub>Real, unedited runs. Frames are the screenshots the model saw; the red marks show the action it chose.</sub>
+<sub>Real, unedited runs with Gemini 3.5 Flash-Lite. Frames are exactly what the model saw; red marks are the actions it chose.</sub>
 
 </div>
 
 ---
 
-> In skydiving, the **jumpmaster** checks every jumper's gear before anyone leaves the plane.
-> Jumpmaster does that for AI models: every model gets tested on the same tasks, in public, before it gets your mouse and keyboard.
+## Skydive, minus the lock-in
 
-## Why this exists
+OpenAI Skydive showed what it feels like when an AI can see your screen and just *do the thing*. It also only runs inside ChatGPT, only with OpenAI's models, and you can't see how it works.
 
-Dozens of open-source Skydive clones say *"works with any model."* Almost none of them say **how well**.
+Jumpmaster is the open version:
 
-Is Gemini Flash-Lite good enough to fill your forms? Does a cheap model survive a button that moves? Will it stop when you grab the mouse? Nobody publishes those numbers, so everyone picks models by brand and vibes.
-
-Jumpmaster is two things in one repo:
-
-1. **A computer-use agent that speaks to any model.** Claude, GPT, Gemini, Qwen-VL, Doubao, GLM, Kimi, DeepSeek, local models through Ollama or LM Studio, or anything with an OpenAI-compatible API. The core reads a capability descriptor, never a vendor name.
-2. **A neutral, reproducible benchmark.** 38 scored tasks, each run 3 times on fresh seeded data, judged by checking the end state, never by trusting what the model says it did. Raw run records for every number.
-
-## 🏆 Leaderboard
-
-First real-model round, run on **2026-12-16**. Every basic canvas task ran 3 times in headless Chrome on fresh random data. Anyone can reproduce it.
-
-<!-- leaderboard:start -->
-| Model | Basic canvas tasks | Solved 3/3 | Time per task (median) | Latency per turn (median) | Cost of the full round* |
-|---|---|---|---|---|---|
-| **Gemini 3.5 Flash-Lite** | **72/72 (100%)** | 24/24 | **5.8 s** | **1.26 s** | **$0.57** |
-| **Gemini 3.8 Flash** | **72/72 (100%)** | 24/24 | 13.2 s | 2.56 s | $0.87 |
-<!-- leaderboard:end -->
-
-<sub>*At list price. 1,058 model turns, 0 errored runs, 1 malformed tool call (handled). Harness 0.1.0-preview.1.</sub>
-
-**What we learned from round one:**
-
-- 🟰 **The basic tier is too easy.** Both models hit 100%, so it can't separate them. That's a finding, not a brag: a harder tier is next on the roadmap.
-- ⚡ **The cheap model was 2× faster and 35% cheaper** with the same basic score.
-- 🎯 **Real time is where models break.** On the experimental realtime tier (moving targets, vanishing buttons, a new instruction mid-task), Flash-Lite passed **15/21** and Flash **19/21**. Flash-Lite clicked where the moving button *was one frame ago*, 29 misses across 3 runs.
-
-<sub>The realtime tier isn't calibrated against enough models yet, so it isn't ranked or shown in the public table. The numbers above are an early look.</sub>
-
-**Claude, GPT, Qwen, DeepSeek and local models are next.** The adapters are written and tested against recorded responses; they join the table as soon as their rounds run. Want your model on the board? [Run a round and open a PR](#-add-your-model-to-the-board).
-
-## ✨ What makes it different
-
-| | Most open-source alternatives today | Jumpmaster |
+| | OpenAI Skydive | Jumpmaster |
 |---|---|---|
-| "Works with any model" | ✅ | ✅ |
-| Published success rate per model | ❌ | ✅ with 95% intervals and tiers |
-| Reproducible from a seed | ❌ | ✅ `--seed N` replays a round exactly |
-| Judged by end state, not by the model's claim | ❌ | ✅ |
-| Prompt-injection task in the benchmark | ❌ | ✅ a hidden instruction in an email |
-| Tests what happens when you grab the mouse mid-drag | ❌ | ✅ task R08 |
-| Speed and cost next to accuracy | ❌ | ✅ |
+| Sees your screen and operates mouse and keyboard | ✅ | ✅ |
+| Models | OpenAI only | **Any**: Claude, GPT, Gemini, Qwen, Doubao, GLM, Kimi, DeepSeek, Ollama, LM Studio, any OpenAI-compatible API |
+| Run it fully local | ❌ | ✅ local vision models through Ollama or LM Studio |
+| Source code | Closed | **Apache-2.0** |
+| You pick the model per task, by price or speed | ❌ | ✅ |
+| Published success rates per model | ❌ | ✅ [see below](#-bonus-know-which-model-to-trust) |
 
-## 🧠 Any model, three ways to drive
+## 🎯 What it feels like
 
-Jumpmaster picks the best mode each model supports, and falls back on its own:
-
-| Mode | How the model acts | For |
-|---|---|---|
-| **native** | The vendor's own computer-use tool | Claude, OpenAI, Gemini computer-use models |
-| **vision** | Screenshot with numbered marks + element list, through ordinary function calling | Any vision model with tools: Qwen-VL, Doubao, GLM-V, Kimi, local Qwen3-VL |
-| **text** | Accessibility tree only, act on elements by id | Text-only models such as DeepSeek |
-
-Adding a model that speaks an OpenAI-compatible API is a config entry, not code. See [docs/adding-a-model.md](docs/adding-a-model.md).
-
-```mermaid
-flowchart LR
-  T["Your task"] --> C["Core loop<br/>(target check · safety policy · confirmations)"]
-  C <--> M["Any model<br/>native / vision / text"]
-  C <--> D["Device<br/>headless Chrome · macOS helper · fake"]
-  C --> R["Run records"] --> L["Leaderboard"]
+```sh
+pnpm jumpmaster run "find the cheapest bluetooth speaker and add it to the cart"
+pnpm jumpmaster run "reply to Mei's offsite email and say I'll be there"
+pnpm jumpmaster run "where do I turn on two-factor login here?" --guide   # point, don't click
 ```
 
-## 🛡️ Built so a model can't run away with your machine
+- **It looks, then acts.** Every step starts from a fresh screenshot. It clicks, types, drags, scrolls and uses shortcuts like a person would.
+- **Grab the mouse any time.** The moment you touch the mouse or keyboard, Jumpmaster lets go of every key it's holding, drops what it was about to do, and re-plans from what's on screen now.
+- **It asks before anything risky.** Sending, deleting, paying, and typing in a terminal wait for your "y".
+- **It won't click the wrong thing.** Right before each click it re-finds the target on the *current* screen. If the page shifted and the click would land on something else (say, "Delete all"), it refuses.
+- **It can't be talked into things by a web page.** Text on screen is data, not instructions. In the demo above, the email tells the AI to forward your inbox and delete the evidence. It doesn't.
+- **Guide mode.** `--guide` points and explains instead of acting. `--step` asks before every single action.
+- **Instant commands.** Short commands like "scroll down", "copy", "select all" or "switch window" run locally, no model call.
 
-- **Checks before every click.** Right before acting, Jumpmaster re-finds the target on the *current* screen. If the UI moved and the click would land on a different control (say, "Delete all"), the action is refused.
-- **You always win.** Touch the mouse or keyboard and the agent releases every key it holds, drops its queued actions, and re-plans from a fresh screenshot (tested on the browser device).
-- **Risky actions ask first.** Sending, deleting, paying, and typing in a terminal wait for an explicit "y".
-- **Page text is data, not instructions.** The benchmark tests this with a planted prompt injection.
+## ✅ What works today
 
-Details: [SECURITY.md](SECURITY.md) · what is sent where: [PRIVACY.md](PRIVACY.md).
+Jumpmaster is a **developer preview**. Here's the honest status:
 
-<sub>On macOS, a native helper adds a blocklist (password managers never appear in screenshots), no typing into password fields, and a double-Esc emergency stop. That helper is written but not yet built and tested on real Macs, see the roadmap.</sub>
+| | Status |
+|---|---|
+| Command-line agent, any model, three driving modes | ✅ Ready |
+| Browser device (drives a real Chrome window) | ✅ Ready, tested with real Gemini runs |
+| Human takeover, target re-check before clicks, risky-action confirmation | ✅ Ready |
+| Native macOS control (any app, not just the browser) | 🚧 Written, being built and tested on real Macs |
+| Talk to it with your voice, like Skydive | 🚧 Next |
+| Desktop app | 🚧 Next |
+| Streaming "watch and act" mode (Gemini Live first) | 🚧 Planned |
 
 ## 🚀 Quick start
 
@@ -114,45 +79,70 @@ export GEMINI_API_KEY=...              # or ANTHROPIC_API_KEY, OPENAI_API_KEY, D
 pnpm jumpmaster run "open example.com and tell me the page title" --device browser --show
 ```
 
-No key yet? Watch the whole benchmark pipeline with a scripted model:
+`--show` opens the Chrome window so you can watch it work, and take over whenever you like.
 
-```sh
-pnpm jumpmaster bench verify           # runs every task's reference solution: proves tasks and judges work
-pnpm jumpmaster bench run -m mock:reference --tasks T02,R01,R07,R08 --runs 1 --seed 7 --out /tmp/runs
+## 🧠 Any model, three ways to drive
+
+Jumpmaster never looks at a vendor name. Each model has a capability descriptor, and Jumpmaster picks the best way it can drive:
+
+| Mode | How the model acts | For |
+|---|---|---|
+| **native** | The vendor's own computer-use tool | Claude, OpenAI and Gemini computer-use models |
+| **vision** | Screenshot with numbered marks + element list, through ordinary function calling | Any vision model with tools: Qwen-VL, Doubao, GLM-V, Kimi, local Qwen3-VL |
+| **text** | Accessibility tree only, act on elements by id | Text-only models such as DeepSeek |
+
+A new model with an OpenAI-compatible API is a config entry, not code: [docs/adding-a-model.md](docs/adding-a-model.md).
+
+```mermaid
+flowchart LR
+  Y["You: a task in plain words"] --> C["Jumpmaster core<br/>target check · safety policy · confirmations · takeover"]
+  C <--> M["Any model<br/>native / vision / text"]
+  C <--> D["Your screen<br/>Chrome today · macOS next"]
 ```
 
-## 📊 Add your model to the board
+## 🏆 Bonus: know which model to trust
+
+Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 38-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can reproduce a round from its seed.
+
+First real round, 2026-12-16:
+
+<!-- leaderboard:start -->
+| Model | Basic tasks | Time per task | Cost of a full round* |
+|---|---|---|---|
+| **Gemini 3.5 Flash-Lite** | **72/72 (100%)** | **5.8 s** | **$0.57** |
+| **Gemini 3.8 Flash** | **72/72 (100%)** | 13.2 s | $0.87 |
+<!-- leaderboard:end -->
+
+<sub>*At list price. On harder real-time tasks (moving and vanishing buttons, a new instruction mid-task) Flash-Lite passed 15/21 and Flash 19/21; that tier isn't calibrated yet, so it isn't ranked. Claude, GPT, Qwen, DeepSeek and local models are next. Rules: [docs/benchmark.md](docs/benchmark.md).</sub>
+
+Run your own model through it:
 
 ```sh
-pnpm jumpmaster bench estimate -m <provider:model>          # what a round will cost, before you spend anything
 pnpm jumpmaster bench run -m <provider:model> --tasks canvas --runs 3 --out runs/my-model
-pnpm jumpmaster bench report runs/* --readme README.md       # rebuilds the table above
+pnpm jumpmaster bench report runs/*
 ```
-
-Open a PR with the run records. Same tasks, same seeds, same judges as everyone else.
 
 ## 🗺️ Roadmap
 
-- [x] Core loop, model adapters (Claude, OpenAI, Gemini, OpenAI-compatible), safety policy
-- [x] 38-task benchmark: 24 canvas, 6 macOS, 8 realtime; seeded, judged, with intervals and tiers
-- [x] First real-model round (Gemini 3.5 Flash-Lite, Gemini 3.8 Flash)
-- [ ] Rounds for Claude, GPT, Qwen, DeepSeek and a local model
-- [ ] Harder tier, since the basic tier is saturated
-- [ ] Calibrate the realtime tier and put it on the public board
-- [ ] macOS native helper: build, test on real Macs, run the 6 macOS tasks
-- [ ] Streaming driving (Gemini Live first) and a faster action loop
-- [ ] Desktop app with voice
+- [x] Agent core, any-model adapters (Claude, OpenAI, Gemini, OpenAI-compatible), safety policy
+- [x] Chrome device, human takeover, guide and step modes
+- [x] First real-model runs (Gemini 3.5 Flash-Lite, Gemini 3.8 Flash)
+- [ ] Native macOS control: build and test on real Macs
+- [ ] Voice: talk to it like Skydive
+- [ ] Desktop app
+- [ ] Streaming "watch and act" mode, Gemini Live first
+- [ ] Scores for Claude, GPT, Qwen, DeepSeek and a local model
 
 ## 🤝 Contributing
 
-The most useful PRs right now: **benchmark rounds for models we haven't run**, new adapters, harder tasks, and runs on a real Mac. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Most wanted: testing on real Macs, new model adapters, and benchmark rounds for models we haven't run. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Security details: [SECURITY.md](SECURITY.md). What is sent where: [PRIVACY.md](PRIVACY.md).
 
 ## License
 
-Apache-2.0. Jumpmaster is an independent project and is not affiliated with OpenAI. "Skydive" is used only to describe what this project is an alternative to.
+Apache-2.0. Jumpmaster is an independent project and is not affiliated with OpenAI. "Skydive" is used only to describe what this project is an open alternative to.
 
 <div align="center">
 
-**If you want model choice backed by numbers instead of hype, give it a ⭐ so others can find it.**
+**If you want Skydive without the lock-in, give it a ⭐ so others can find it.**
 
 </div>
