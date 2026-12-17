@@ -347,6 +347,8 @@ export class Session {
     let error: unknown;
     let actionsRun = 0;
     let capped = false;
+    // Streaming adapters send a reply in pieces; the summary is the whole reply of the last turn.
+    let turnText = "";
     const maxActions = this.opts.fastLoop?.maxActionsPerTurn ?? Infinity;
     // Coordinates and target checks use the full observation; a fast-loop turn may have been sent without the frame.
     const ref = full;
@@ -370,7 +372,8 @@ export class Session {
         if (ctl.reason) break;
         switch (ev.type) {
           case "text":
-            this.#lastText = ev.text;
+            turnText += ev.text;
+            this.#lastText = turnText.trim();
             this.#emit({ type: "model_text", at: this.#now(), text: ev.text });
             break;
           case "usage":

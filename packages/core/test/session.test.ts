@@ -252,4 +252,21 @@ describe("session: driving loop on the fake device", () => {
     const out = await session.run("what is in the subject?");
     expect(out).toMatchObject({ status: "success", summary: "The subject field is empty." });
   });
+
+  it("a reply streamed in pieces becomes one summary", async () => {
+    const { dev } = mailDesktop();
+    const pilot = {
+      ref: "mock:streamed",
+      mode: "native" as const,
+      historyLength: () => 0,
+      async *turn() {
+        yield { type: "text" as const, text: "I opened the email, which warns of unusual sign-in activity" };
+        yield { type: "text" as const, text: " and asks you to verify your account." };
+        yield { type: "turn_end" as const, reason: "end_turn" as const };
+      },
+    };
+    const { session } = makeSession(dev, pilot as never);
+    const out = await session.run("what does it want?");
+    expect(out).toMatchObject({ status: "success", summary: "I opened the email, which warns of unusual sign-in activity and asks you to verify your account." });
+  });
 });
