@@ -25,6 +25,20 @@ export const ConfigSchema = z.object({
     })
     .prefault({}),
   judge: z.object({ model: ModelRef.optional() }).prefault({}),
+  /** The desktop app. Its own model choice, so the CLI default can stay turn-based. */
+  app: z
+    .object({
+      /** Streaming first: frames go in as the screen changes, actions come back on one connection. */
+      model: ModelRef.default("gemini:gemini-3.8-live"),
+      fallback: z.array(ModelRef).default(["gemini:gemini-3.8-flash"]),
+      /** Push-to-talk speech to text. */
+      transcriber: ModelRef.default("gemini:gemini-3.5-flash-lite"),
+      /** Play the model's spoken narration (streaming models only). */
+      voice_replies: z.boolean().default(true),
+      /** Electron accelerator that shows the bar. Not Ctrl+Space: that switches input sources on macOS. */
+      hotkey: z.string().default("Alt+Space"),
+    })
+    .prefault({}),
   session: z
     .object({
       mode: z.enum(["auto", "step", "guide"]).default("auto"),

@@ -1,0 +1,37 @@
+{
+  "name": "@jumpmaster/desktop",
+  "productName": "Jumpmaster",
+  "version": "0.1.0-dev",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Jumpmaster for macOS: say or type what you want, it looks at the screen and does it.",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview"
+  },
+  "dependencies": {
+    "@jumpmaster/core": "workspace:*",
+    "@jumpmaster/device": "workspace:*",
+    "@jumpmaster/protocol": "workspace:*",
+    "@jumpmaster/providers": "workspace:*",
+    "@google/genai": "3.10.0",
+    "openai": "7.75.0",
+    "@anthropic-ai/sdk": "1.21.0",
+    "playwright-core": "1.66.0",
+    "zod": "4.6.7",
+    "smol-toml": "1.9.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.8.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.4"
+  }
+}

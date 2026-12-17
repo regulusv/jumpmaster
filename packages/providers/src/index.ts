@@ -10,6 +10,7 @@ export { OpenAIPilot, mapOpenAIAction } from "./openai.ts";
 export { GeminiPilot, mapGeminiCall } from "./gemini.ts";
 export { GeminiLivePilot, type LiveConnection, type LiveConnector } from "./gemini-live.ts";
 export { RecordedLive, live } from "./live-replay.ts";
+export { GeminiTranscriber, TRANSCRIBE_PROMPT, type Transcriber } from "./transcribe.ts";
 export { OpenAICompatiblePilot } from "./openai-compatible.ts";
 export { ScriptedPilot, SolverPilot, type ScriptStep, type ScriptedPilotOptions } from "./mock.ts";
 export { ModelRegistry, BUILTIN_MODELS } from "./registry.ts";

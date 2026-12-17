@@ -13,6 +13,10 @@ const RULES = {
   "packages/device/src": ["@jumpmaster/protocol", "playwright-core"],
   "packages/providers/src": ["@jumpmaster/protocol", "@anthropic-ai/sdk", "openai", "@google/genai", "zod"],
   "packages/bench/src": ["@jumpmaster/protocol", "@jumpmaster/core", "@jumpmaster/device", "@jumpmaster/providers"],
+  "apps/desktop/src/main": ["@jumpmaster/protocol", "@jumpmaster/core", "@jumpmaster/device", "@jumpmaster/providers", "electron"],
+  "apps/desktop/src/preload": ["electron"],
+  // The page talks to the app only through the preload bridge.
+  "apps/desktop/src/renderer": ["react", "react-dom"],
   "apps/cli/src": ["@jumpmaster/protocol", "@jumpmaster/core", "@jumpmaster/device", "@jumpmaster/providers", "@jumpmaster/bench", "commander"],
 };
 
@@ -22,7 +26,7 @@ function* walk(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) yield* walk(p);
-    else if (/\.(ts|mts|js|mjs)$/.test(name)) yield p;
+    else if (/\.(ts|tsx|mts|js|mjs)$/.test(name)) yield p;
   }
 }
 

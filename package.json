@@ -6,13 +6,17 @@
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.29.0",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "jumpmaster": "node apps/cli/bin/jumpmaster.mjs",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/desktop/tsconfig.json",
     "test": "vitest run",
     "lint": "node scripts/check-boundaries.mjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "app": "pnpm --filter @jumpmaster/desktop dev",
+    "app:demo": "JUMPMASTER_DEMO=1 pnpm --filter @jumpmaster/desktop dev"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

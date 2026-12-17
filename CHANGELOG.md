@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-dev (app, unreleased)
+
+The Skydive-style app comes first; the benchmark stays as a side feature.
+
+- macOS app (`apps/desktop`, Electron): a floating bar with a live view of what the model sees and a ring where the next action lands, the model's narration as subtitles and speech, the activity list, a text box, hold-to-talk, Stop and Resume, confirmation cards. `⌥Space` shows it. The bar is on the helper's blocklist, so it is never captured or clicked. `pnpm app:demo` runs it with a fake desktop and a replayed model.
+- Streaming driving (mode E) with Gemini Live: one connection per task, frames pushed as the screen changes, actions as function calls, narration as speech; resumption after the server's goAway; falls back to a turn-based model when the session fails. Also in the CLI: `jumpmaster run --mode stream`.
+- Push-to-talk speech to text (`app.transcriber`, Gemini Flash-Lite by default). New `[app]` config section.
+- Not run on a Mac yet; see docs/mac-checklist.zh-CN.md.
+
 ## 0.1.0-preview.1 (unreleased)
 
 First developer preview (milestone M1).

@@ -9,3 +9,4 @@ native/macos-helper/.build/
 native/macos-helper/.swiftpm/
 .env
 .env.*
+apps/desktop/out/

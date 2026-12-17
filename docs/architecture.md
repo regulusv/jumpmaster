@@ -33,7 +33,10 @@ Adapters translate every vendor's tool calls into one action set (`packages/prot
 - **native**: the vendor's computer-use tool. Anthropic `computer_toolset_20260801`, OpenAI Responses `computer`, Gemini Computer Use.
 - **vision**: screenshot (optionally with numbered marks) plus element list; actions via ordinary function calling or, for small local models, JSON in text.
 - **text**: accessibility tree only; actions on element ids.
-- **realtime** (M2 and later): voice + frames over a streaming API. Not in this preview.
+- **stream** (mode E): one long connection per task. The session pushes a frame whenever the screen changes (`stream.fps`, at most the model's limit) and the model sends actions back on the same connection; each result goes back with the frame after it. Gemini Live (`gemini:gemini-3.8-live`) is the first adapter. Only picked when asked for by name or by the app (`allowStream`); "auto" in the CLI and the benchmark never picks it.
+- **realtime** (v0.2): duplex voice conversation that delegates operating the computer to a driving model. Not built yet.
+
+The desktop app (`apps/desktop`) is Electron around the same `Session`: `controller.ts` holds everything except windows and IPC, so it runs in tests on Linux; see its README.
 
 ## Session loop
 

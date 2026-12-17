@@ -4,5 +4,7 @@ packages:
 minimumReleaseAgeExclude:
   - '@google/genai@3.10.0'
   - openai@7.75.0
+  - electron@45.8.0
 allowBuilds:
   protobufjs: false
+  electron: true
