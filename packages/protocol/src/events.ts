@@ -25,8 +25,10 @@ export type SessionEvent =
   | { type: "mode_downgrade"; at: number; from: DrivingMode; to: DrivingMode; reason: string }
   | { type: "state"; at: number; from: SessionState; to: SessionState; reason?: string }
   | { type: "observation"; at: number; observationId: string; elements: number; frame?: { width: number; height: number } }
-  | { type: "model_turn_start"; at: number; turn: number }
-  | { type: "model_turn_end"; at: number; turn: number; latencyMs: number; firstActionMs?: number; reason: string }
+  /** screenshotAt: when the observation this turn reads was in hand. */
+  | { type: "model_turn_start"; at: number; turn: number; screenshotAt?: number }
+  /** firstTokenAt: the turn's first model output, when the pilot reports it. */
+  | { type: "model_turn_end"; at: number; turn: number; latencyMs: number; firstActionMs?: number; firstTokenAt?: number; reason: string }
   | { type: "model_text"; at: number; text: string }
   | { type: "action_proposed"; at: number; callId: string; seq: number; action: Action }
   | { type: "action_resolved"; at: number; callId: string; seq: number; device?: DeviceAction; note?: string }
@@ -82,7 +84,12 @@ export interface SessionOutcome {
  *
  * `appWaitMs` is how long the core was blocked waiting for the app after this action (the settle
  * wait before the next action of the reply, or before the next turn's screenshot). It includes
- * the quiet window the wait needs to call the screen stable.
+ * the quiet window the wait needs to call the screen stable, and `appWaitAt` is when it began.
+ *
+ * A `wait` action the model asked for has no inject time (it sends nothing to the device), but
+ * it has `doneAt`. While it sleeps the core watches the screen: the part of the wait after the
+ * screen had already gone still is `idleMs` (the model's own choice, not the app's), the rest
+ * counts as app wait.
  */
 export interface StepTiming {
   callId: string;
@@ -98,4 +105,6 @@ export interface StepTiming {
   settledAt?: number;
   settled?: boolean;
   appWaitMs?: number;
+  appWaitAt?: number;
+  idleMs?: number;
 }

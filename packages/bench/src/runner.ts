@@ -97,7 +97,7 @@ export interface RunRecord {
    */
   stepTimings?: StepTiming[];
   /**
-   * The run's time in five segments (capture, perceive, generate, dispatch, app wait) and the share
+   * The run's whole time in segments (capture, perceive, generate, dispatch, app wait, idle, other) and the share
    * spent generating output. appWaitMs is taken out of the speed score (see breakdown.ts).
    */
   breakdown?: RunBreakdown;
@@ -284,7 +284,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       respondedModels: [...new Set(events.flatMap((e) => (e.type === "usage" && e.model ? [e.model] : [])))],
       metrics: verdict.metrics,
       stepTimings: stepTimingsOf(events),
-      breakdown: runBreakdown(stepTimingsOf(events)),
+      breakdown: runBreakdown(events),
       turnTokens: turnTokens(events),
       device: hello.platform,
       machine: machineInfo(),

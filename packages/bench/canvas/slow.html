@@ -9,7 +9,7 @@
 // costs real time. The benchmark reports that time as "app wait", apart from the model's time.
 const V = JumpmasterVariants.forPage("T25").page;
 const main = $("#main");
-// Redraws `node` every 100 ms for `ms`, then calls `done`. Survives a reload: `since` is kept in state.
+// Redraws `node` every 30 ms for `ms`, then calls `done`. Survives a reload: `since` is kept in state.
 function busy(node, label, since, ms, done) {
   const tick = () => {
     const left = since + ms - Date.now();

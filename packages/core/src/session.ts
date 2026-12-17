@@ -341,7 +341,7 @@ export class Session {
     const screenshotAt = this.#turnObsAt;
     let firstActionAt: number | undefined;
     let firstTokenAt: number | undefined;
-    this.#emit({ type: "model_turn_start", at: t0, turn: turnNo });
+    this.#emit({ type: "model_turn_start", at: t0, turn: turnNo, screenshotAt });
 
     const order: string[] = [];
     const byCall = new Map<string, CallResult>();
@@ -423,7 +423,7 @@ export class Session {
             actionsRun++;
             if (this.sm.state === "planning") this.sm.to("executing");
             const t = this.#now();
-            const st: { injectAt?: number; doneAt?: number } = {};
+            const st: { injectAt?: number; doneAt?: number; idleMs?: number } = {};
             const r = await this.#execute(ev.callId, ev.seq, ev.action, ref, ev.safety, ctl, st);
             if (EFFECTFUL_ACTIONS.has(ev.action.type)) this.#steps++;
             this.#emit({ type: "action_result", at: this.#now(), callId: ev.callId, seq: ev.seq, ok: r.ok, message: r.text, ms: this.#now() - t });
@@ -433,6 +433,7 @@ export class Session {
               callId: ev.callId, seq: ev.seq, turn: turnNo, action: ev.action.type,
               screenshotAt, requestAt: t0, firstTokenAt, actionReadyAt: t, injectAt: st.injectAt, doneAt: st.doneAt,
             };
+            if (st.idleMs !== undefined) this.#pendingStep.idleMs = st.idleMs;
             record(ev.callId, r);
             if (r.ok) executed.push(describeAction(ev.action));
             else halted = true;
@@ -456,6 +457,7 @@ export class Session {
       turn: turnNo,
       latencyMs: latency,
       firstActionMs: firstActionAt ? firstActionAt - t0 : undefined,
+      firstTokenAt,
       reason: ctl.reason ?? (error ? "error" : endReason),
     });
     const results = order.map((id) => byCall.get(id)!);
@@ -493,7 +495,7 @@ export class Session {
     ref: Observation,
     vendorSafety: VendorSafetySignal | undefined,
     ctl: TurnCtl,
-    timing: { injectAt?: number; doneAt?: number } = {},
+    timing: { injectAt?: number; doneAt?: number; idleMs?: number } = {},
   ): Promise<Omit<CallResult, "callId">> {
     const dev = this.opts.device;
     const space = this.opts.pilots[this.#pilotIndex]!.coordinateSpace;
@@ -524,11 +526,25 @@ export class Session {
         return ok(`X=${p.x}, Y=${p.y}`);
       }
       case "wait": {
+        // A wait sends nothing to the device, so it has no inject time; it has a done time, and the
+        // part of it after the screen had already gone still is idle (the model's choice).
+        const start = this.#now();
         if (a.ms !== undefined) {
-          await sleep(a.ms, ctl.abort.signal);
+          // Watch the screen while sleeping. The model still waits the full time it asked for.
+          let appMs = a.ms;
+          if (a.ms > WAIT_QUIET_MS) {
+            const w = await untilAbort(dev.waitForStable({ quietMs: WAIT_QUIET_MS, timeoutMs: a.ms }).catch(() => undefined), ctl.abort.signal);
+            if (w?.stable) appMs = Math.min(a.ms, this.#now() - start);
+          }
+          const left = a.ms - (this.#now() - start);
+          if (left > 0) await sleep(left, ctl.abort.signal);
+          timing.doneAt = this.#now();
+          timing.idleMs = Math.max(0, timing.doneAt - start - appMs);
           return ok();
         }
         const w = await dev.waitForStable({ timeoutMs: a.maxMs, quietMs: 200 });
+        timing.doneAt = this.#now();
+        timing.idleMs = 0;
         return ok(w.stable ? "OK" : "screen did not settle");
       }
       case "done":
@@ -873,6 +889,7 @@ export class Session {
       const end = this.#now();
       const s = this.#pendingStep;
       if (s?.doneAt !== undefined) {
+        s.appWaitAt = start;
         s.appWaitMs = end - start;
         s.settled = stable;
         s.settledAt = stable ? Math.max(s.doneAt, end - quietMs) : end;
@@ -973,6 +990,22 @@ export class Session {
       // logging must never break a session
     }
   }
+}
+
+/** Quiet window used to tell when the screen went still during a model's `wait`. */
+const WAIT_QUIET_MS = 50;
+
+/** p, or undefined as soon as the signal aborts (p keeps running; its result is dropped). */
+function untilAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(undefined);
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener("abort", onAbort); resolve(v); },
+      (e) => { signal.removeEventListener("abort", onAbort); reject(e); },
+    );
+  });
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

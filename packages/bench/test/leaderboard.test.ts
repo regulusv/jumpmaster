@@ -112,7 +112,7 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
   it("reports speed: median time per task, step ratio against the reference, cost and time points", () => {
     const board = buildLeaderboard(round("a:x", () => true, CANVAS, { durationMs: 4000, steps: 6, referenceSteps: 3 }));
     expect(board.entries[0]).toMatchObject({ medianTaskMs: 4000, stepRatio: 2 });
-    expect(board.points).toEqual([{ model: "a:x", mode: "native", successRate: 1, costPerRunUsd: expect.closeTo(0.2), medianTaskMs: 4000 }]);
+    expect(board.points).toEqual([{ model: "a:x", mode: "native", successRate: 1, costPerRunUsd: expect.closeTo(0.2), medianTaskMs: 4000, medianTaskNetMs: 4000 }]);
     expect(renderMarkdown(board)).toContain("| 4.0s | – | 2.0× |");
   });
 

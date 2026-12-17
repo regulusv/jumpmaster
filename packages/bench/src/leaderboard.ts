@@ -1,6 +1,6 @@
 import type { ModelCapabilities, StepTiming } from "@jumpmaster/protocol";
 import { modeLabel, type MachineInfo, type RunRecord } from "./runner.ts";
-import { runBreakdown, SEGMENTS, stepSegments, type SegmentName } from "./breakdown.ts";
+import { breakdownFromTimings, SEGMENTS, stepSegments, type SegmentName } from "./breakdown.ts";
 import { CANVAS_TASKS } from "./tasks/canvas.ts";
 import { MACOS_TASKS } from "./tasks/macos.ts";
 import { REALTIME_TASKS } from "./tasks/realtime.ts";
@@ -55,7 +55,7 @@ export interface LeaderboardEntry {
   /** Median app wait per basic canvas run, reported on its own. */
   medianAppWaitMs?: number;
   /**
-   * Where the time goes over basic canvas runs: per-step median of each of the five segments
+   * Where the time goes over basic canvas runs: per-step median of each time segment
    * (breakdown.ts), and the median share of a run's time spent generating output.
    */
   breakdown?: { perStep: Partial<Record<SegmentName, Segment>>; outputShare?: number; runs: number };
@@ -147,7 +147,7 @@ export interface Leaderboard {
   runsPerTask: number;
   entries: LeaderboardEntry[];
   /** For scatter plots: one point per placed entry. */
-  points: { model: string; mode: string; successRate: number; costPerRunUsd: number; medianTaskMs: number }[];
+  points: { model: string; mode: string; successRate: number; costPerRunUsd: number; medianTaskMs: number; medianTaskNetMs: number }[];
   /** Records left out, and why (other harness versions, mock models). */
   excluded: { count: number; reason: string }[];
 }
@@ -336,13 +336,13 @@ export function buildLeaderboard(records: RunRecord[], caps: Map<string, ModelCa
     .sort((a, b) => b.successRate - a.successRate || b.tasksSolved - a.tasksSolved || a.costPerRunUsd - b.costPerRunUsd);
   assignTiers(placed).forEach((t, i) => (placed[i]!.tier = t));
   const unplaced = entries.filter((e) => e.incomplete.length > 0).sort((a, b) => a.model.localeCompare(b.model));
-  const points = placed.map((e) => ({ model: e.model, mode: e.mode, successRate: e.successRate, costPerRunUsd: e.costPerRunUsd, medianTaskMs: e.medianTaskMs }));
+  const points = placed.map((e) => ({ model: e.model, mode: e.mode, successRate: e.successRate, costPerRunUsd: e.costPerRunUsd, medianTaskMs: e.medianTaskMs, medianTaskNetMs: e.medianTaskNetMs }));
   return { schema: 1, generatedAt: new Date().toISOString(), harness, runsPerTask, entries: [...placed, ...unplaced], points, excluded };
 }
 
 /** A run's app wait: from its breakdown, or computed from its step timings. */
 function appWaitOf(r: RunRecord): number | undefined {
-  return (r.breakdown ?? runBreakdown(r.stepTimings))?.appWaitMs;
+  return (r.breakdown ?? breakdownFromTimings(r.stepTimings))?.appWaitMs;
 }
 
 function timeBreakdown(runs: RunRecord[]): LeaderboardEntry["breakdown"] {
@@ -354,7 +354,7 @@ function timeBreakdown(runs: RunRecord[]): LeaderboardEntry["breakdown"] {
     const xs = segs.flatMap((s) => (s[k] === undefined ? [] : [s[k]!]));
     if (xs.length) perStep[k] = { medianMs: median(xs), n: xs.length };
   }
-  const shares = timed.flatMap((r) => { const s = (r.breakdown ?? runBreakdown(r.stepTimings))?.outputShare; return s === undefined ? [] : [s]; });
+  const shares = timed.flatMap((r) => { const s = (r.breakdown ?? breakdownFromTimings(r.stepTimings))?.outputShare; return s === undefined ? [] : [s]; });
   return { perStep, outputShare: optMedian(shares), runs: timed.length };
 }
 

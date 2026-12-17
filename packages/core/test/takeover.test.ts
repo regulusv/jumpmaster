@@ -138,10 +138,10 @@ describe("step timing", () => {
     expect(order.every((x) => typeof x === "number")).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(click!.firstTokenAt! - click!.requestAt).toBeGreaterThanOrEqual(15);
-    // A wait never reaches the device: no inject or done, nothing invented.
+    // A wait never reaches the device: no inject time. It does end, so it has a done time.
     expect(wait).toMatchObject({ action: "wait", firstTokenAt: click!.firstTokenAt });
     expect(wait!.injectAt).toBeUndefined();
-    expect(wait!.doneAt).toBeUndefined();
+    expect(wait!.doneAt!).toBeGreaterThanOrEqual(wait!.actionReadyAt);
   });
 
   it("leaves the first token out when the pilot does not report it", async () => {
@@ -175,6 +175,21 @@ describe("step timing", () => {
     // The wait for A happened after B was ready and before B was sent to the device.
     expect(b!.actionReadyAt).toBeLessThanOrEqual(a!.settledAt!);
     expect(b!.injectAt!).toBeGreaterThanOrEqual(a!.settledAt!);
+  });
+
+  it("gives a model's wait a done time and splits it into app wait and idle (review Q1)", async () => {
+    const dev = new FakeDevice({ settleMs: 120, elements: [{ id: "a", role: "button", label: "A", bounds: { x: 10, y: 10, width: 80, height: 30 } }] });
+    const { session, events } = makeSession(dev, [[{ type: "click", target: el("a") }, { type: "wait", ms: 400 }], [{ type: "done", success: true, summary: "ok" }]], {
+      settle: { quietMs: 20, timeoutMs: 1000, beforeActionMs: 0 },
+    });
+    await session.run("click A and wait");
+    const w = events.find((e): e is SessionEvent & StepTiming => e.type === "step_timing" && e.action === "wait")!;
+    // It sends nothing to the device (the takeover judge reads inject times), but it ends.
+    expect(w.injectAt).toBeUndefined();
+    expect(w.doneAt! - w.actionReadyAt).toBeGreaterThanOrEqual(395);
+    // The screen settled after ~120 ms; the rest of the 400 ms was the model's own choice.
+    expect(w.idleMs!).toBeGreaterThan(200);
+    expect(w.idleMs!).toBeLessThan(300);
   });
 
   it("leaves the settle moment out when the core does not wait (realtime runs)", async () => {
