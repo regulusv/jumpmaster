@@ -94,6 +94,13 @@ export interface SessionOptions {
   /** Resume automatically this long after the last human input. undefined = wait for resume(). */
   autoResumeAfterMs?: number;
   /**
+   * How long the device refuses input after the user touched the mouse or keyboard (the macOS
+   * helper's --human-quiet-ms, 1500 by default). After the user answers a confirmation or a
+   * question, the core waits this long after their last input before acting, so the click on
+   * the answer button does not make the device refuse the approved action. Default 0.
+   */
+  humanQuietMs?: number;
+  /**
    * Fast loop: at most `maxActionsPerTurn` actions per model reply, no new screenshot when the
    * screen did not change (if the pilot allows), and the rest of a reply is dropped when the screen
    * stops matching what the model saw. Every action still goes through policy and target checks.
@@ -140,6 +147,13 @@ export class Session {
   #lastHuman = -Infinity;
   /** Human input arrived and has not been handled by a pause yet. */
   #humanPending = false;
+  /**
+   * A confirmation or question is on screen. The user has to move the mouse and click (or type)
+   * to answer it, so that input is not a takeover (review S1).
+   */
+  #awaitingUser = 0;
+  /** Everything the user asked for in this run, in order: a fallback pilot starts from this. */
+  #asked: string[] = [];
   /** When the last turn observation (screenshot) was in hand. */
   #turnObsAt: number | undefined;
   /** The last action's timing, held until the core has waited for the app after it. */
@@ -210,6 +224,7 @@ export class Session {
 
     let outcome: Omit<SessionOutcome, "steps" | "turns" | "usage" | "costUsd" | "medianTurnLatencyMs" | "durationMs"> | undefined;
     let instruction: string | undefined = task;
+    this.#asked = [task];
     let note: string | undefined;
     let results: CallResult[] = [];
 
@@ -270,6 +285,7 @@ export class Session {
               .filter(Boolean)
               .join(" ");
           }
+          this.#asked.push(...forModel);
           instruction = [instruction, ...forModel].filter(Boolean).join("\n") || undefined;
           if (!forModel.length && messages.length) obs = await this.#observe("turn");
         }
@@ -288,7 +304,9 @@ export class Session {
         }
 
         const turn = await this.#runTurn({ instruction, observation: turnObs, results, note }, obs);
-        instruction = undefined;
+        // A fallback pilot has seen nothing of this run: give it the task and every later message
+        // (review S4). The note says another model was working on it.
+        instruction = turn.switched ? this.#asked.join("\n") : undefined;
         note = turn.note;
         results = turn.results;
 
@@ -343,6 +361,8 @@ export class Session {
   async #runTurn(input: { instruction?: string; observation: Observation; results: CallResult[]; note?: string }, full: Observation = input.observation): Promise<{
     results: CallResult[];
     note?: string;
+    /** The pilot failed and the next one took over: it needs the whole task. */
+    switched?: boolean;
     finished?: { status: SessionOutcome["status"]; summary: string };
     fatal?: { status: SessionOutcome["status"]; summary: string };
     interrupt?: TurnCtl["reason"];
@@ -492,6 +512,7 @@ export class Session {
       if (this.#switchPilot(why)) {
         return {
           results: [],
+          switched: true,
           note: `Another model was working on this task and stopped (${why}). Continue from the current screen.`,
         };
       }
@@ -524,7 +545,13 @@ export class Session {
         this.#emit({ type: "model_text", at: this.#now(), text: a.text });
         return ok();
       case "ask_user": {
-        const answer = await this.opts.confirmer.ask?.(a.question, ctl.abort.signal);
+        this.#awaitingUser++;
+        let answer: string | undefined;
+        try {
+          answer = await this.opts.confirmer.ask?.(a.question, ctl.abort.signal);
+        } finally {
+          this.#awaitingUser--;
+        }
         return ok(answer ? `The user answered: ${answer}` : "No answer from the user. Decide yourself or stop and explain.");
       }
       case "screenshot": {
@@ -717,17 +744,26 @@ export class Session {
     let acknowledged: unknown;
     if (decision.verdict === "confirm") {
       this.sm.to("confirming", decision.reasons[0]);
-      const approved = await this.opts.confirmer.confirm(
-        {
-          action: a,
-          description: `${describeAction(a)}${element ? ` on ${describeElement(element)}` : ""}`,
-          reasons: decision.reasons,
-          element,
-          countdownMs: this.opts.sessionMode === "step" ? undefined : this.opts.confirmCountdownMs,
-        },
-        ctl.abort.signal,
-      );
-      this.#emit({ type: "confirmation", at: this.#now(), callId, seq, approved, by: "user" });
+      // The user answers with the mouse or keyboard; that input must not count as a takeover,
+      // and the approved action waits until the device accepts input again (review S1).
+      this.#awaitingUser++;
+      let approved: boolean;
+      try {
+        approved = await this.opts.confirmer.confirm(
+          {
+            action: a,
+            description: `${describeAction(a)}${element ? ` on ${describeElement(element)}` : ""}`,
+            reasons: decision.reasons,
+            element,
+            countdownMs: this.opts.sessionMode === "step" ? undefined : this.opts.confirmCountdownMs,
+          },
+          ctl.abort.signal,
+        );
+        this.#emit({ type: "confirmation", at: this.#now(), callId, seq, approved, by: "user" });
+        if (approved && !ctl.reason) await this.#waitForHumanQuiet(ctl.abort.signal);
+      } finally {
+        this.#awaitingUser--;
+      }
       if (ctl.reason) return fail("interrupted");
       this.sm.to("executing", approved ? "confirmed" : "declined");
       if (!approved) return fail("The user declined this action. Do not retry it; ask or choose another way.");
@@ -972,11 +1008,30 @@ export class Session {
     this.#lastHuman = this.#now();
     const s = this.sm.state;
     if (s === "idle" || s === "done" || s === "estopped") return;
+    // Answering our own confirmation or question is not taking over.
+    if (this.#awaitingUser > 0) return;
     const first = !this.#humanPending;
     this.#humanPending = true;
     this.#pressedOn = undefined;
     if (s === "planning" || s === "executing" || s === "confirming") this.#interrupt("paused");
     if (first) void this.#releaseInput();
+  }
+
+  /**
+   * After the user answered: wait until they have been still for humanQuietMs (plus a margin),
+   * so the device does not refuse the approved action as "the user is using the mouse". Gives up
+   * after four quiet periods; the device then decides, and a refusal pauses as usual.
+   */
+  async #waitForHumanQuiet(signal: AbortSignal): Promise<void> {
+    const quiet = this.opts.humanQuietMs ?? 0;
+    if (quiet <= 0) return;
+    const need = quiet + HUMAN_QUIET_MARGIN_MS;
+    const giveUpAt = this.#now() + 4 * need;
+    for (let i = 0; i < 16; i++) {
+      const left = need - (this.#now() - this.#lastHuman);
+      if (left <= 0 || signal.aborted || this.#now() >= giveUpAt) return;
+      await sleep(Math.min(left, giveUpAt - this.#now()), signal).catch(() => {});
+    }
   }
 
   async #releaseInput(): Promise<void> {
@@ -1047,6 +1102,9 @@ export class Session {
 
 /** Quiet window used to tell when the screen went still during a model's `wait`. */
 const WAIT_QUIET_MS = 50;
+
+/** Added to humanQuietMs after a confirmation: the device's clock and ours are not the same. */
+const HUMAN_QUIET_MARGIN_MS = 150;
 
 /** p, or undefined as soon as the signal aborts (p keeps running; its result is dropped). */
 function untilAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T | undefined> {

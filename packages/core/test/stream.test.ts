@@ -119,4 +119,68 @@ describe("streaming mode (E)", () => {
     await session.run("click the subject");
     expect(frames.filter((f) => f === "stream").length).toBeGreaterThan(2);
   });
+
+  /** Fifth review S5: what the model was still saying when the core dropped a turn stays out of the next one. */
+  describe("a dropped reply", () => {
+    async function pilotAndScreen(rec: RecordedLive) {
+      const { dev } = mailDesktop();
+      const pilot = new GeminiLivePilot({ capabilities: caps, mode: "stream", reasoning: "default", apiKey: "k", environment: "test desktop" }, { connect: rec.connect });
+      const observation = await dev.observe(observeOptionsFor(caps, "stream"));
+      return { pilot, observation };
+    }
+    async function drain(gen: AsyncGenerator<import("@jumpmaster/protocol").PilotEvent>) {
+      const out: import("@jumpmaster/protocol").PilotEvent[] = [];
+      for await (const e of gen) out.push(e);
+      return out;
+    }
+
+    it("its late tool call is refused and its words are dropped", async () => {
+      const rec = new RecordedLive(
+        [
+          [live.say("Clicking save."), live.call("c_old", "click", { element: "save" })],
+          [live.say("Using the subject field."), live.call("c1", "done", { success: true, summary: "ok" })],
+        ],
+        40,
+      );
+      const { pilot, observation } = await pilotAndScreen(rec);
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 10);
+      expect(await drain(pilot.turn({ instruction: "save the draft", observation, results: [] }, ac.signal))).toEqual([]);
+      const second = await drain(pilot.turn({ instruction: "no, use the subject field", observation, results: [] }));
+      const texts = second.filter((e) => e.type === "text").map((e) => (e as { text: string }).text);
+      expect(texts).toEqual(["Using the subject field."]);
+      const actions = second.filter((e) => e.type === "action").map((e) => (e as { callId: string }).callId);
+      expect(actions).toEqual(["c1"]);
+      // The old call got an answer at once, so a BLOCKING model is not left waiting for it.
+      const refused = rec.sent.find((s) => "tool" in s) as { tool: { functionResponses: { id: string; response: { error?: string } }[] } };
+      expect(refused.tool.functionResponses[0]).toMatchObject({ id: "c_old", response: { error: expect.stringContaining("interrupted") } });
+      await pilot.close();
+    });
+
+    it("its turnComplete does not end the next turn", async () => {
+      const rec = new RecordedLive([[live.say("Old words."), live.end()], [live.call("c1", "done", { success: true, summary: "ok" })]], 20);
+      const { pilot, observation } = await pilotAndScreen(rec);
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 5);
+      await drain(pilot.turn({ instruction: "save", observation, results: [] }, ac.signal));
+      await new Promise((r) => setTimeout(r, 60)); // the old reply arrives between turns
+      const second = await drain(pilot.turn({ instruction: "stop, do this instead", observation, results: [] }));
+      expect(second.filter((e) => e.type === "text")).toEqual([]);
+      expect(second.find((e) => e.type === "action")).toMatchObject({ callId: "c1" });
+      expect(second.at(-1)).toEqual({ type: "turn_end", reason: "tool_calls" });
+      await pilot.close();
+    });
+
+    it("a model that goes silent ends the turn with an error", async () => {
+      const rec = new RecordedLive([[live.say("Thinking…")]], 5);
+      const { dev } = mailDesktop();
+      const pilot = new GeminiLivePilot(
+        { capabilities: caps, mode: "stream", reasoning: "default", apiKey: "k", environment: "test desktop" },
+        { connect: rec.connect, replyTimeoutMs: 80 },
+      );
+      const observation = await dev.observe(observeOptionsFor(caps, "stream"));
+      await expect(drain(pilot.turn({ instruction: "save", observation, results: [] }))).rejects.toThrow(/no reply/);
+      await pilot.close();
+    });
+  });
 });

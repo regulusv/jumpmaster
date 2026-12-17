@@ -145,4 +145,19 @@ describe("speech to text", () => {
     expect(JSON.stringify(reqs[0])).toContain(TRANSCRIBE_PROMPT.slice(0, 30));
     expect(JSON.stringify(reqs[0])).toContain('"mimeType":"audio/wav"');
   });
+
+  it("after an emergency stop, the next instruction clears it and runs (review S3)", async () => {
+    const { app, dev } = demoApp(150);
+    await app.init();
+    app.submit("write a shopping list note and save it");
+    await new Promise((r) => setTimeout(r, 120));
+    dev.triggerEmergencyStop("double_escape");
+    const first = await app.settled();
+    expect(first?.status).toBe("estopped");
+    expect(app.state.log.some((l) => l.text.includes("Emergency stop"))).toBe(true);
+    app.submit("write a shopping list note and save it");
+    const second = await app.settled();
+    expect(second?.status).toBe("success");
+    expect(app.state.log.some((l) => l.text.includes("Emergency stop cleared"))).toBe(true);
+  });
 });

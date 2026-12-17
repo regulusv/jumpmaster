@@ -48,9 +48,15 @@ export type LiveConnector = (args: { model: string; config: LiveConnectConfig; c
 export interface GeminiLiveOptions {
   /** Replaces the SDK's WebSocket (tests). */
   connect?: LiveConnector;
+  /** A turn with no server message for this long ends with an error (the core falls back). Default 30 s. */
+  replyTimeoutMs?: number;
 }
 
-type Item = { kind: "message"; message: LiveServerMessage } | { kind: "closed"; reason: string } | { kind: "error"; message: string };
+type Item =
+  | { kind: "message"; message: LiveServerMessage }
+  | { kind: "closed"; reason: string }
+  | { kind: "error"; message: string }
+  | { kind: "timeout" };
 
 export class GeminiLivePilot implements Pilot {
   readonly ref: string;
@@ -71,6 +77,17 @@ export class GeminiLivePilot implements Pilot {
   #frames = 0;
   #lastFrameAt = -Infinity;
   #maxFps: number;
+  #replyTimeoutMs: number;
+  /** We sent input and the model's reply to it has not ended yet (tool call, turn complete or interrupted). */
+  #generating = false;
+  /**
+   * The core dropped the last turn while the model was still replying (the user took over or
+   * sent a message). Until that old reply ends, what arrives belongs to it, not to the new
+   * turn: its words are dropped, its tool calls are refused, and its turnComplete must not end
+   * the new turn (review S5). The live API has no turn ids, so the end of the old reply is the
+   * first interrupted / turnComplete / toolCall after the drop.
+   */
+  #stale = false;
 
   constructor(opts: PilotOptions, live: GeminiLiveOptions = {}) {
     if (opts.mode !== "stream") throw new Error(`gemini-live adapter drives in stream mode, not ${opts.mode}`);
@@ -78,6 +95,7 @@ export class GeminiLivePilot implements Pilot {
     this.ref = opts.capabilities.ref;
     this.#space = opts.capabilities.coordinateSpace;
     this.#maxFps = opts.capabilities.realtime?.maxFps ?? 1;
+    this.#replyTimeoutMs = live.replyTimeoutMs ?? 30_000;
     this.#connect =
       live.connect ??
       (async (args) => {
@@ -132,6 +150,8 @@ export class GeminiLivePilot implements Pilot {
     }
     this.#queue = [];
     this.#goingAway = false;
+    this.#generating = false;
+    this.#stale = false;
     this.#conn = await this.#connect({
       model: this.#opts.capabilities.model,
       config: this.#config(this.#opts.environment ?? environmentLine(obs)),
@@ -159,19 +179,37 @@ export class GeminiLivePilot implements Pilot {
   }
 
   async #next(signal?: AbortSignal): Promise<Item | undefined> {
+    const deadline = Date.now() + this.#replyTimeoutMs;
     while (!this.#queue.length) {
       if (signal?.aborted) return undefined;
+      const left = deadline - Date.now();
+      if (left <= 0) return { kind: "timeout" };
       await new Promise<void>((resolve) => {
         const done = () => {
+          clearTimeout(timer);
           this.#wake = undefined;
           signal?.removeEventListener("abort", done);
           resolve();
         };
+        const timer = setTimeout(done, left);
         this.#wake = done;
         signal?.addEventListener("abort", done, { once: true });
       });
     }
     return this.#queue.shift();
+  }
+
+  /** A tool call from a reply the core already dropped: refuse it now, so a BLOCKING model is not left waiting. */
+  #refuseStale(calls: FunctionCall[]): void {
+    const responses = calls
+      .filter((fc) => fc.id)
+      .map((fc) => ({ id: fc.id!, name: fc.name ?? "", response: { error: "not executed: the user interrupted this reply. Follow the newest message instead." } }));
+    if (!responses.length) return;
+    try {
+      this.#conn?.sendToolResponse({ functionResponses: responses });
+    } catch {
+      // the socket is closing; the next turn reconnects
+    }
   }
 
   #sendFrame(frame: Frame): void {
@@ -206,6 +244,8 @@ export class GeminiLivePilot implements Pilot {
     const obs = input.observation;
     const restarted = await this.#ensureOpen(obs);
     const conn = this.#conn!;
+    // The previous turn was dropped while the model was still replying.
+    if (this.#generating) this.#stale = true;
 
     const list = renderElements(obs, this.#space, 120);
     const screen = [screenHeader(obs), list ? `Elements:\n${list}` : ""].filter(Boolean).join("\n");
@@ -216,7 +256,8 @@ export class GeminiLivePilot implements Pilot {
     const responses: FunctionResponse[] = [];
     for (const [id, name] of this.#pending) {
       const r = byId.get(id);
-      const output = !r ? "not executed (interrupted)" : r.halted ? "not executed: an earlier action failed" : r.ok ? r.text || "OK" : `failed: ${r.text}`;
+      // No result: the core dropped that turn. Some of its actions may have run; the note says which (review S7).
+      const output = !r ? "interrupted: see the next message for which of your actions had already run" : r.halted ? "not executed: an earlier action failed" : r.ok ? r.text || "OK" : `failed: ${r.text}`;
       responses.push({ id, name, response: r && !r.halted && r.ok ? { output } : { error: output } });
     }
     this.#pending.clear();
@@ -237,6 +278,7 @@ export class GeminiLivePilot implements Pilot {
     } else {
       conn.sendRealtimeInput({ text });
     }
+    this.#generating = true;
 
     let first = false;
     const firstToken = function* (): Generator<PilotEvent> {
@@ -257,6 +299,10 @@ export class GeminiLivePilot implements Pilot {
         yield { type: "turn_end", reason: "error" };
         throw new Error(`Gemini Live session closed: ${item.reason}`);
       }
+      if (item.kind === "timeout") {
+        yield { type: "turn_end", reason: "error" };
+        throw new Error(`Gemini Live: no reply within ${Math.round(this.#replyTimeoutMs / 1000)}s`);
+      }
       const m = item.message;
       if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.#handle = m.sessionResumptionUpdate.newHandle;
       if (m.goAway) this.#goingAway = true;
@@ -273,6 +319,15 @@ export class GeminiLivePilot implements Pilot {
         };
       }
       const sc = m.serverContent;
+      for (const id of m.toolCallCancellation?.ids ?? []) this.#pending.delete(id);
+      if (this.#stale) {
+        // Still the dropped reply: nothing of it reaches the core.
+        const old = m.toolCall?.functionCalls ?? [];
+        if (old.length) this.#refuseStale(old);
+        if (old.length || sc?.interrupted || sc?.turnComplete) this.#stale = false;
+        continue;
+      }
+      // interrupted here means our own newer input cut the model short; its answer to that input follows.
       if (sc?.outputTranscription?.text) {
         yield* firstToken();
         yield { type: "text", text: sc.outputTranscription.text };
@@ -283,9 +338,9 @@ export class GeminiLivePilot implements Pilot {
         if (part.text) yield { type: "text", text: part.text };
         else if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) yield { type: "speech", data: part.inlineData.data, mime: part.inlineData.mimeType };
       }
-      for (const id of m.toolCallCancellation?.ids ?? []) this.#pending.delete(id);
       const calls: FunctionCall[] = m.toolCall?.functionCalls ?? [];
       if (calls.length) {
+        this.#generating = false;
         yield* firstToken();
         for (const fc of calls) {
           const id = fc.id ?? `call_${this.#turns}_${seq}`;
@@ -302,6 +357,7 @@ export class GeminiLivePilot implements Pilot {
         return;
       }
       if (sc?.turnComplete) {
+        this.#generating = false;
         yield { type: "turn_end", reason: "end_turn" };
         return;
       }

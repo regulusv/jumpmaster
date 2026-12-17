@@ -12,7 +12,8 @@ final class Accessibility {
     static var trusted: Bool { AXIsProcessTrusted() }
 
     func id(for el: AXUIElement) -> String {
-        let h = Int(CFHash(el))
+        // CFHash is unsigned; Int(_:) traps on values above Int.max.
+        let h = Int(bitPattern: CFHash(el))
         if let hit = ids[h]?.first(where: { CFEqual($0.0, el) }) { return hit.1 }
         seq += 1
         let id = "a\(seq)"

@@ -246,9 +246,15 @@ export function App() {
           {hearing ? "…" : "🎙"}
         </button>
         {status === "paused" ? (
-          <button className="primary" onClick={() => void api().resume()}>
-            Resume
-          </button>
+          // Paused for the user: they can hand control back, or end the run (review S2).
+          <>
+            <button className="primary" onClick={() => void api().resume()}>
+              Resume
+            </button>
+            <button className="stop" onClick={stop}>
+              Stop
+            </button>
+          </>
         ) : busy ? (
           <button className="stop" onClick={stop}>
             Stop

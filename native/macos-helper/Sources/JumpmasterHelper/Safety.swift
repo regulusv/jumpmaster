@@ -14,6 +14,8 @@ final class Safety {
     var blocked: Set<String> = []
     var humanQuietMs: Double = 1500
     private var lastEscape: Double = 0
+    /// When the last human_input event went out (event tap, main thread only).
+    private var lastReported: Double = 0
     // Written by the event tap (main thread), read by the input queue: guarded by `lock`.
     private let lock = NSLock()
     private var _estopped = false
@@ -126,12 +128,12 @@ final class Safety {
             if t - lastEscape < 1000 { triggerEstop(source: "double_escape") }
             lastEscape = t
         }
-        // Throttle: one human_input event per 250 ms is enough for the core to pause.
-        let previous = locked { () -> Double in
-            defer { _lastHumanInput = t }
-            return _lastHumanInput
-        }
-        if t - previous > 250 {
+        locked { _lastHumanInput = t }
+        // Throttle: one human_input event per 250 ms is enough for the core to pause. Measured
+        // from the last event sent, not the last input, so steady mouse movement keeps reporting
+        // (review S6: comparing with the last input reported only the first of a continuous move).
+        if t - lastReported > 250 {
+            lastReported = t
             emit?(["type": "human_input", "kind": type == .keyDown ? "keyboard" : "mouse", "at": t])
         }
     }

@@ -103,6 +103,10 @@ export interface ControllerOptions {
 }
 
 const MAX_LOG = 80;
+/** Wait this long after the user's last input before looking again (auto resume). */
+export const DEFAULT_AUTO_RESUME_MS = 3000;
+/** The Swift helper's default --human-quiet-ms. */
+const HELPER_HUMAN_QUIET_MS = 1500;
 
 export class AppController {
   readonly opts: ControllerOptions;
@@ -116,6 +120,9 @@ export class AppController {
   #reg: ModelRegistry;
   /** This turn's narration is already in the activity list. */
   #narrationLogged = false;
+  /** The device's emergency stop is on (double Esc). Cleared when the user starts a new run. */
+  #estopped = false;
+  #unsubDevice: (() => void) | undefined;
 
   constructor(opts: ControllerOptions) {
     this.opts = opts;
@@ -147,6 +154,10 @@ export class AppController {
     try {
       const dev = await (this.opts.openDevice ?? (() => this.#openDevice()))();
       this.#device = dev;
+      this.#unsubDevice = dev.onEvent((e) => {
+        if (e.type === "emergency_stop") this.#estopped = true;
+        else if (e.type === "emergency_stop_cleared") this.#estopped = false;
+      });
       const hello = await dev.hello();
       const d = hello.displays[0]!;
       this.#environment = `${hello.platform}, ${d.bounds.width}x${d.bounds.height} screen`;
@@ -238,6 +249,7 @@ export class AppController {
   }
 
   async close(): Promise<void> {
+    this.#unsubDevice?.();
     this.#session?.stop();
     await this.#running?.catch(() => {});
     await this.#device?.close().catch(() => {});
@@ -300,6 +312,19 @@ export class AppController {
   async #run(task: string): Promise<SessionOutcome> {
     const cfg = this.opts.config;
     this.#set({ status: "running", subtitle: "", lastOutcome: undefined });
+    // The helper keeps its emergency stop on until someone clears it. A new instruction from the
+    // user is that: without this, every later run would be refused at its first action (review S3).
+    if (this.#estopped) {
+      try {
+        await this.#device!.clearEmergencyStop();
+        this.#estopped = false;
+        this.#log("info", "Emergency stop cleared for this new instruction.");
+      } catch (err) {
+        this.#log("problem", `Could not clear the emergency stop: ${errorText(err)}`);
+        this.#set({ status: "idle" });
+        return { status: "estopped", summary: "emergency stop still on", steps: 0, turns: 0, usage: { inputTokens: 0, outputTokens: 0 }, costUsd: 0, medianTurnLatencyMs: 0, durationMs: 0 };
+      }
+    }
     let drive: Drive;
     try {
       drive = await this.#drive();
@@ -331,7 +356,11 @@ export class AppController {
       timeoutMs: s.timeout_s * 1000,
       maxCostUsd: s.max_cost_usd,
       confirmCountdownMs: s.confirm_countdown_s * 1000,
-      autoResumeAfterMs: s.auto_resume_s === undefined ? 1500 : s.auto_resume_s * 1000,
+      // After the user takes over, look again only once they have left the mouse and keyboard
+      // alone for a while (review S9: 1.5 s was too short to finish a correction).
+      autoResumeAfterMs: s.auto_resume_s === undefined ? DEFAULT_AUTO_RESUME_MS : s.auto_resume_s * 1000,
+      // The macOS helper refuses input for 1.5 s after the user's last input (--human-quiet-ms).
+      humanQuietMs: this.opts.deviceKind === "macos" ? HELPER_HUMAN_QUIET_MS : undefined,
       onEvent: (e) => this.#onEvent(e),
       onObservation: (o) => {
         if (o.frame) this.opts.hooks.onFrame?.(viewFrame(o.frame, this.#now()));
@@ -385,12 +414,16 @@ export class AppController {
         if (!e.ok && e.message) this.#log("problem", e.message);
         break;
       case "human_takeover":
-        this.#log("info", "You took over. Jumpmaster let go and will look again when you stop.");
+        this.#log("info", "You took over. Jumpmaster let go and will look again when you stop, or press Resume.");
         break;
       case "state":
         if (e.to === "paused") this.#set({ status: "paused" });
         else if ((e.to === "planning" || e.to === "executing") && this.#state.status === "paused") this.#set({ status: "running" });
-        else if (e.to === "estopped") this.#set({ status: "stopping" });
+        else if (e.to === "estopped") {
+          this.#estopped = true;
+          this.#set({ status: "stopping" });
+          this.#log("info", "Emergency stop. Nothing more goes to your Mac. Your next instruction clears it.");
+        }
         break;
       case "pilot_fallback":
         this.#log("info", `Switched to ${e.to}: ${e.reason}`);

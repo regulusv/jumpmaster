@@ -15,6 +15,8 @@ final class Host {
     let safety = Safety()
     let overlay = Overlay()
     private let outLock = NSLock()
+    /// Guards obsSeq and lastPrint: observe runs concurrently (frame pump and turns).
+    private let obsLock = NSLock()
     private var obsSeq = 0
     private var lastPrint: [UInt8]?
     private var tapRunning = false
@@ -84,7 +86,10 @@ final class Host {
         case "elementAt":
             guard let pt = point(p["point"] ?? p) else { throw DeviceError(code: "internal", message: "point required") }
             let ax = self.ax
-            return await MainActor.run { ax.element(at: pt).flatMap { ax.describe($0) } } ?? NSNull()
+            // `?? NSNull()` across the two types does not compile; unwrap instead.
+            let found: [String: Any]? = await MainActor.run { ax.element(at: pt).flatMap { ax.describe($0) } }
+            if let found { return found }
+            return NSNull()
         case "waitForStable": return await waitForStable(timeoutMs: p["timeoutMs"]?.double ?? 3000, quietMs: p["quietMs"]?.double ?? 150)
         case "clearEmergencyStop":
             safety.clearEstop()
@@ -124,10 +129,13 @@ final class Host {
     }
 
     func observe(_ p: JSON) async throws -> [String: Any] {
-        obsSeq += 1
+        let seq = obsLock.withLock { () -> Int in
+            obsSeq += 1
+            return obsSeq
+        }
         let d = capture.mainDisplay()
         var obs: [String: Any] = [
-            "id": "o\(obsSeq)", "timestamp": nowMs(), "display": displayInfo(),
+            "id": "o\(seq)", "timestamp": nowMs(), "display": displayInfo(),
             "cursor": { () -> [String: Any] in
                 let c = CGEvent(source: nil)?.location ?? .zero
                 return ["x": Double(c.x), "y": Double(c.y)]
@@ -148,8 +156,10 @@ final class Host {
             obs["focusedApp"] = appInfo(f.localizedName ?? "?", f.bundleIdentifier)
         }
         let print = await capture.fingerprint()
-        obs["changed"] = print == nil || print != lastPrint
-        lastPrint = print
+        obs["changed"] = obsLock.withLock { () -> Bool in
+            defer { lastPrint = print }
+            return print == nil || print != lastPrint
+        }
         return obs
     }
 
