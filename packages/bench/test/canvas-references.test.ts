@@ -5,10 +5,10 @@ import { ALL_TASKS, CANVAS_TASKS, CI_SEEDS, MACOS_TASKS, judgeUntouched, referen
 const chrome = findChrome();
 
 describe("task set", () => {
-  it("has 30 scored basic tasks with unique ids and slugs", () => {
+  it("has 32 scored basic tasks with unique ids and slugs", () => {
     const basic = ALL_TASKS.filter((t) => (t.tier ?? "basic") === "basic");
-    expect(basic).toHaveLength(30);
-    expect(CANVAS_TASKS).toHaveLength(24);
+    expect(basic).toHaveLength(32);
+    expect(CANVAS_TASKS).toHaveLength(26);
     expect(MACOS_TASKS).toHaveLength(6);
     expect(new Set(ALL_TASKS.map((t) => t.id)).size).toBe(ALL_TASKS.length);
     expect(new Set(ALL_TASKS.map((t) => t.slug)).size).toBe(ALL_TASKS.length);

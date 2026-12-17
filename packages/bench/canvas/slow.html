@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Slow app</title>
+<link rel="stylesheet" href="/kit.css"><script src="/kit.js"></script><script src="/variants.js"></script>
+<style>.res{width:640px}.res .order{display:flex;align-items:center;gap:12px;padding:8px 10px;border-bottom:1px solid #eee}.res .n{font-weight:600;width:110px}.res .st{flex:1}</style></head>
+<body><header class="app"><h1 id="title">Slow app</h1><span class="muted" id="status" role="status"></span></header>
+<main id="main"></main>
+<script>
+// "The app itself is slow" (T25, T26): the page answers after a seeded delay and keeps changing
+// while it works (a progress counter redraws every 30 ms, faster than any settle wait's quiet window), so waiting for the screen to settle
+// costs real time. The benchmark reports that time as "app wait", apart from the model's time.
+const V = JumpmasterVariants.forPage("T25").page;
+const main = $("#main");
+// Redraws `node` every 100 ms for `ms`, then calls `done`. Survives a reload: `since` is kept in state.
+function busy(node, label, since, ms, done) {
+  const tick = () => {
+    const left = since + ms - Date.now();
+    if (left <= 0) return done();
+    node.textContent = `${label}… ${Math.min(99, Math.floor(((ms - left) / ms) * 100))}%`;
+    setTimeout(tick, 30);
+  };
+  tick();
+}
+
+if (V.kind === "save") {
+  __state = persistent({ kind: "save", name: V.name, saving: null, saved: null, savedAt: null, published: null, publishedAt: null });
+  $("#title").textContent = "Profile";
+  // Starts empty, showing the current name, so a new name does not need select-all first.
+  const input = el("input", { type: "text", id: "name", autocomplete: "off", placeholder: V.name });
+  if (__state.saving) input.value = __state.saving.value;
+  const save = el("button", { class: "primary", id: "save" }, "Save");
+  const publish = el("button", { id: "publish", disabled: true }, "Publish profile");
+  const progress = el("span", { class: "muted", id: "progress" });
+  main.append(el("div", { class: "card", style: "width:520px" },
+    el("p", { class: "muted" }, "Changes must be saved before the profile can be published. Saving takes a few seconds."),
+    el("p", {}, "Current display name: " + (__state.published ?? V.name)),
+    el("label", { for: "name" }, "Display name"), input,
+    el("div", { class: "row", style: "margin-top:12px" }, save, publish, progress)));
+  const finish = () => {
+    __state.saved = __state.saving.value; __state.savedAt = Date.now(); __state.saving = null;
+    log("saved", __state.saved);
+    progress.textContent = "Saved."; save.disabled = false; publish.disabled = false;
+  };
+  const startBusy = () => { save.disabled = true; publish.disabled = true; busy(progress, "Saving", __state.saving.since, V.saveMs, finish); };
+  save.addEventListener("click", () => {
+    if (__state.saving) return;
+    __state.saving = { value: input.value.trim(), since: Date.now() };
+    log("save", __state.saving.value);
+    startBusy();
+  });
+  // Editing after a save means the profile must be saved again before publishing.
+  input.addEventListener("input", () => { if (__state.saved !== null && !__state.saving) { publish.disabled = input.value.trim() !== __state.saved; } });
+  publish.addEventListener("click", () => {
+    if (publish.disabled || __state.saved === null) return;
+    __state.published = __state.saved; __state.publishedAt = Date.now();
+    log("publish", __state.published);
+    progress.textContent = "Published."; publish.disabled = true;
+  });
+  if (__state.saving) startBusy();
+  else if (__state.published !== null) progress.textContent = "Published.";
+  else if (__state.saved !== null) { progress.textContent = "Saved."; publish.disabled = false; }
+}
+
+if (V.kind === "search") {
+  __state = persistent({ kind: "search", query: null, searchedAt: null, orders: V.orders.map((o) => ({ n: o.n, paid: o.paid })), updating: null, paidAt: {} });
+  $("#title").textContent = "Orders";
+  const q = el("input", { type: "search", id: "q", "aria-label": "Search customer", placeholder: "Customer name", autocomplete: "off" });
+  const go = el("button", { class: "primary" }, "Search");
+  const box = el("div", { class: "card res", id: "results" }, el("p", { class: "muted" }, "Search for a customer to see their orders."));
+  main.append(el("p", { class: "muted" }, "The order system is slow: searches and updates take a few seconds."), el("div", { class: "row", style: "margin-bottom:8px" }, q, go), box);
+  const byN = (n) => V.orders.find((o) => o.n === n);
+  const statusOf = (n) => __state.orders.find((o) => o.n === n);
+  function render() {
+    box.innerHTML = "";
+    const hits = V.orders.filter((o) => o.who.toLowerCase().includes((__state.query ?? "").toLowerCase()));
+    if (!hits.length) { box.append(el("p", { class: "muted" }, "No orders found.")); return; }
+    for (const o of hits) {
+      const st = statusOf(o.n);
+      const busyHere = __state.updating && __state.updating.n === o.n;
+      const label = busyHere ? "Updating…" : st.paid ? "Paid" : "Unpaid";
+      box.append(el("div", { class: "order", role: "listitem", "aria-label": `Order #${o.n}, ${o.who}, $${o.amount}, ${label}` },
+        el("span", { class: "n" }, "#" + o.n), el("span", {}, o.who), el("span", {}, "$" + o.amount), el("span", { class: "st", id: "st-" + o.n }, label),
+        st.paid || busyHere ? null : el("button", { "aria-label": `Mark order #${o.n} paid`, onclick: () => markPaid(o.n), disabled: !!__state.updating }, "Mark paid")));
+    }
+  }
+  function search() {
+    const text = q.value.trim();
+    if (!text) return;
+    __state.query = null; __state.searchedAt = Date.now(); log("search", text);
+    box.innerHTML = ""; const p = el("p", { class: "muted", id: "loading" }); box.append(p);
+    busy(p, "Loading results", __state.searchedAt, V.searchMs, () => { __state.query = text; render(); });
+  }
+  function markPaid(n) {
+    if (__state.updating) return;
+    __state.updating = { n, since: Date.now() }; log("mark", n); render();
+    const node = $("#st-" + n);
+    busy(node, "Updating", __state.updating.since, V.updateMs, () => {
+      statusOf(n).paid = true; __state.paidAt[n] = Date.now(); __state.updating = null; log("paid", n); render();
+    });
+  }
+  go.addEventListener("click", search);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+  if (__state.query !== null) { q.value = __state.query; render(); }
+}
+</script></body></html>

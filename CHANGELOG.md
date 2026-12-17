@@ -31,3 +31,7 @@ First developer preview (milestone M1).
 - Fixes from the third review (before the preview went public):
   - R05 can no longer be passed by clicking Deploy on a timetable: one early click fails, the build takes 4 to 30 s, and the deadline is 10 s.
   - The macOS helper speaks device protocol 1.1 and implements `release_all`, leaving alone a button the user is physically holding; it also lets go before it exits. When a device cannot confirm the release, the command line warns the user in red.
+- Where the time and money go (before the six-model round; harness 0.1.0-preview.2):
+  - A seventh moment per step: when the app's screen settled after the action, and how long the core waited for it. Each record splits its time into five segments (capture, perceive, generate, dispatch, app wait) along the critical path, with the share spent generating output.
+  - The speed score takes the app wait out: "Time / task" no longer charges a slow app to the model, and "App wait" is shown on its own. Two new basic canvas tasks with a slow app (T25 save then publish, T26 slow search and update).
+  - Tokens per model turn (new input, cache reads, cache writes, output) in every record; the table has "Cost / task (median)".

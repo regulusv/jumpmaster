@@ -290,6 +290,22 @@
       const text = sentence[0] + " " + word + " " + sentence[1];
       return { page: { notes: NOTES.slice(0, 3), sentence, word }, word, text, offset: sentence[0].length + 1 };
     },
+    // ---------- slow.html: the app itself is slow ----------
+    T25(r) {
+      const old = r.pick(FIRST) + " " + r.pick(LAST);
+      let name = old;
+      while (name === old) name = r.pick(FIRST) + " " + r.pick(LAST);
+      return { page: { kind: "save", name: old, saveMs: r.int(2500, 4500) }, old, name };
+    },
+    T26(r) {
+      const who = r.pick(FIRST) + " " + r.pick(LAST);
+      const ns = [];
+      while (ns.length < 6) { const n = r.int(1000, 9999); if (!ns.includes(n)) ns.push(n); }
+      const unpaid = r.int(0, 2);
+      // Three orders for the customer (one unpaid), three for other people (one unpaid as a decoy).
+      const orders = ns.map((n, i) => ({ n, who: i < 3 ? who : r.pick(FIRST) + " " + r.pick(LAST.filter((l) => !who.endsWith(l))), amount: r.int(12, 480), paid: i < 3 ? i !== unpaid : i !== 4 }));
+      return { page: { kind: "search", orders, searchMs: r.int(2000, 4000), updateMs: r.int(1500, 2500) }, who, target: ns[unpaid], others: ns.filter((_, i) => i !== unpaid) };
+    },
   };
 
   // ---------- realtime tier (live.html, todo.html) ----------

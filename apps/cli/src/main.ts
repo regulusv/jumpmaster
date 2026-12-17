@@ -161,7 +161,7 @@ export async function main(argv: string[]): Promise<number> {
   const bench = program.command("bench").description("Benchmark models on the public task set");
   bench
     .command("list")
-    .description("List the scored tasks (30 basic, 8 realtime); instructions shown for seed 1")
+    .description("List the scored tasks (32 basic, 8 realtime); instructions shown for seed 1")
     .action(() => {
       for (const t of ALL_TASKS) {
         const label = t.tier === "realtime" ? "realtime" : t.surface;

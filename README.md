@@ -102,7 +102,7 @@ flowchart LR
 
 ## 🏆 Bonus: know which model to trust
 
-Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 38-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can reproduce a round from its seed.
+Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 40-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can reproduce a round from its seed.
 
 First real round, 2026-12-16:
 

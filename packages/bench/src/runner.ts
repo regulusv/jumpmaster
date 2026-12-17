@@ -8,8 +8,10 @@ import type { Device, DeviceAction, DeviceHello, DrivingMode, Frame, ObserveOpti
 import { SolverPilot } from "@jumpmaster/providers";
 import { instructionFor, referenceStepsFor, type BenchTask, type JudgeContext, type JudgeResult, type RunTiming, type SolveFn } from "./types.ts";
 import { deriveSeed, newSeed, variantFor, type Variant } from "./variants.ts";
+import { runBreakdown, turnTokens, type RunBreakdown, type TurnTokens } from "./breakdown.ts";
 
-export const HARNESS_VERSION = "0.1.0-preview.1";
+/** preview.2: T25 and T26 (slow apps) joined the basic canvas set, so preview.1 rows are not comparable. */
+export const HARNESS_VERSION = "0.1.0-preview.2";
 export const CANVAS_DIR = fileURLToPath(new URL("../canvas/", import.meta.url));
 /** Fake origin the browser device serves the canvas pages at. Never resolved over the network. */
 export const CANVAS_ORIGIN = "http://practice.jumpmaster.test";
@@ -94,6 +96,13 @@ export interface RunRecord {
    * ready, inject, done). Moments the interface cannot see are missing, never estimated.
    */
   stepTimings?: StepTiming[];
+  /**
+   * The run's time in five segments (capture, perceive, generate, dispatch, app wait) and the share
+   * spent generating output. appWaitMs is taken out of the speed score (see breakdown.ts).
+   */
+  breakdown?: RunBreakdown;
+  /** Tokens per model turn: new (uncached) input, cache reads, cache writes, output, cost. */
+  turnTokens?: TurnTokens[];
   device: string;
   machine: MachineInfo;
   region?: string;
@@ -275,6 +284,8 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
       respondedModels: [...new Set(events.flatMap((e) => (e.type === "usage" && e.model ? [e.model] : [])))],
       metrics: verdict.metrics,
       stepTimings: stepTimingsOf(events),
+      breakdown: runBreakdown(stepTimingsOf(events)),
+      turnTokens: turnTokens(events),
       device: hello.platform,
       machine: machineInfo(),
       region: regionInfo(),

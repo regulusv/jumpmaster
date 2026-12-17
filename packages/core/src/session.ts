@@ -19,6 +19,7 @@ import {
   type Point,
   type SessionEvent,
   type SessionOutcome,
+  type StepTiming,
   type Target,
   type Usage,
   type VendorSafetySignal,
@@ -133,6 +134,8 @@ export class Session {
   #humanPending = false;
   /** When the last turn observation (screenshot) was in hand. */
   #turnObsAt: number | undefined;
+  /** The last action's timing, held until the core has waited for the app after it. */
+  #pendingStep: StepTiming | undefined;
   #unsub: (() => void) | undefined;
   #now: () => number;
   #lastText = "";
@@ -237,6 +240,7 @@ export class Session {
         }
         if (this.#humanPending) {
           // The user touched the mouse or keyboard between turns: wait for them, then look again.
+          this.#flushStep();
           await this.#pauseForHuman();
           if (this.#isEstopped() || this.#stopRequested) continue;
           note = [note, TAKEOVER_NOTE].filter(Boolean).join(" ");
@@ -283,6 +287,7 @@ export class Session {
         if (turn.interrupt === "estop") continue;
         if (turn.interrupt === "stop") continue;
         if (turn.interrupt === "paused") {
+          this.#flushStep();
           await this.#pauseForHuman();
           if (this.#isEstopped() || this.#stopRequested) continue;
           note = [note, TAKEOVER_NOTE].filter(Boolean).join(" ");
@@ -293,13 +298,15 @@ export class Session {
           this.sm.to("planning", "next turn");
         }
         const settle = this.opts.settle ?? { quietMs: 150, timeoutMs: 3000 };
-        if (settle.timeoutMs > 0) await this.opts.device.waitForStable({ quietMs: settle.quietMs, timeoutMs: settle.timeoutMs });
+        if (settle.timeoutMs > 0) await this.#waitForApp(settle.quietMs, settle.timeoutMs);
+        else this.#flushStep();
         obs = await this.#observe("turn");
       }
     } catch (err) {
       outcome = { status: "error", summary: err instanceof Error ? err.message : String(err) };
       this.#emit({ type: "error", at: this.#now(), message: outcome.summary });
     } finally {
+      this.#flushStep();
       this.#unsub?.();
       if (this.sm.state !== "estopped" && this.sm.can("done")) this.sm.to("done", outcome?.status);
     }
@@ -420,10 +427,12 @@ export class Session {
             const r = await this.#execute(ev.callId, ev.seq, ev.action, ref, ev.safety, ctl, st);
             if (EFFECTFUL_ACTIONS.has(ev.action.type)) this.#steps++;
             this.#emit({ type: "action_result", at: this.#now(), callId: ev.callId, seq: ev.seq, ok: r.ok, message: r.text, ms: this.#now() - t });
-            this.#emit({
-              type: "step_timing", at: this.#now(), callId: ev.callId, seq: ev.seq, turn: turnNo, action: ev.action.type,
+            // Sent once the core has waited for the app after this action (#waitForApp).
+            this.#flushStep();
+            this.#pendingStep = {
+              callId: ev.callId, seq: ev.seq, turn: turnNo, action: ev.action.type,
               screenshotAt, requestAt: t0, firstTokenAt, actionReadyAt: t, injectAt: st.injectAt, doneAt: st.doneAt,
-            });
+            };
             record(ev.callId, r);
             if (r.ok) executed.push(describeAction(ev.action));
             else halted = true;
@@ -642,7 +651,8 @@ export class Session {
     let live: Observation;
     try {
       const before = this.opts.settle?.beforeActionMs ?? 500;
-      if (ctl.effects && before > 0) await dev.waitForStable({ quietMs: 50, timeoutMs: before });
+      if (ctl.effects && before > 0) await this.#waitForApp(50, before);
+      else this.#flushStep();
       live = await dev.observe({ frame: false, accessibility: true, maxElements: this.opts.observe.maxElements });
     } catch (err) {
       return fail(`Could not check the screen before acting: ${errorMessage(err)}`);
@@ -846,8 +856,36 @@ export class Session {
     this.#usage.cacheWriteTokens = (this.#usage.cacheWriteTokens ?? 0) + (u.cacheWriteTokens ?? 0);
     const c = costOf(u, this.opts.pilots[this.#pilotIndex]!.pricing);
     this.#cost += c;
-    this.#emit({ type: "usage", at: this.#now(), usage: u, costUsd: round6(c), model });
+    this.#emit({ type: "usage", at: this.#now(), usage: u, costUsd: round6(c), model, turn: this.#turns });
     if (this.#cost >= this.opts.maxCostUsd) this.#interrupt("stop");
+  }
+
+  /**
+   * Wait for the app's screen to settle after the last action, and note on that action's timing
+   * when it settled and how long the core was blocked (the seventh moment, and "app wait").
+   */
+  async #waitForApp(quietMs: number, timeoutMs: number): Promise<void> {
+    const start = this.#now();
+    let stable = false;
+    try {
+      stable = (await this.opts.device.waitForStable({ quietMs, timeoutMs })).stable;
+    } finally {
+      const end = this.#now();
+      const s = this.#pendingStep;
+      if (s?.doneAt !== undefined) {
+        s.appWaitMs = end - start;
+        s.settled = stable;
+        s.settledAt = stable ? Math.max(s.doneAt, end - quietMs) : end;
+      }
+      this.#flushStep();
+    }
+  }
+
+  #flushStep(): void {
+    const s = this.#pendingStep;
+    if (!s) return;
+    this.#pendingStep = undefined;
+    this.#emit({ type: "step_timing", at: this.#now(), ...s });
   }
 
   #onDeviceEvent(e: DeviceEvent): void {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pilot, PilotEvent, SessionEvent, StepTiming, TurnInput } from "@jumpmaster/protocol";
+import { FakeDevice } from "@jumpmaster/device";
 import { ScriptedPilot } from "@jumpmaster/providers";
 import { TAKEOVER_NOTE } from "../src/index.ts";
 import { el, mailDesktop, makeSession } from "./helpers.ts";
@@ -150,5 +151,47 @@ describe("step timing", () => {
     const t = events.find((e): e is SessionEvent & StepTiming => e.type === "step_timing")!;
     expect(t.firstTokenAt).toBeUndefined();
     expect(t.injectAt).toBeDefined();
+  });
+
+  it("records when the app settled after each action and how long the core waited for it (seventh moment)", async () => {
+    const dev = new FakeDevice({
+      settleMs: 120,
+      elements: [
+        { id: "a", role: "button", label: "A", bounds: { x: 10, y: 10, width: 80, height: 30 } },
+        { id: "b", role: "button", label: "B", bounds: { x: 10, y: 60, width: 80, height: 30 } },
+      ],
+    });
+    const { session, events } = makeSession(dev, [[{ type: "click", target: el("a") }, { type: "click", target: el("b") }], [{ type: "done", success: true, summary: "ok" }]], {
+      settle: { quietMs: 20, timeoutMs: 1000, beforeActionMs: 500 },
+    });
+    await session.run("click A then B");
+    const [a, b] = events.filter((e): e is SessionEvent & StepTiming => e.type === "step_timing");
+    // A: waited before B (same reply); B: waited before the next turn's screenshot.
+    for (const s of [a!, b!]) {
+      expect(s.settled).toBe(true);
+      expect(s.appWaitMs!).toBeGreaterThanOrEqual(100);
+      expect(s.settledAt!).toBeGreaterThanOrEqual(s.doneAt!);
+    }
+    // The wait for A happened after B was ready and before B was sent to the device.
+    expect(b!.actionReadyAt).toBeLessThanOrEqual(a!.settledAt!);
+    expect(b!.injectAt!).toBeGreaterThanOrEqual(a!.settledAt!);
+  });
+
+  it("leaves the settle moment out when the core does not wait (realtime runs)", async () => {
+    const { dev } = mailDesktop();
+    const { session, events } = makeSession(dev, [[{ type: "click", target: el("to") }]], { settle: { quietMs: 0, timeoutMs: 0, beforeActionMs: 0 } });
+    await session.run("click To");
+    const t = events.find((e): e is SessionEvent & StepTiming => e.type === "step_timing")!;
+    expect(t.doneAt).toBeDefined();
+    expect(t.settledAt).toBeUndefined();
+    expect(t.appWaitMs).toBeUndefined();
+  });
+
+  it("tags each usage event with its turn", async () => {
+    const { dev } = mailDesktop();
+    const p = new ScriptedPilot([[{ type: "click", target: el("to") }], [{ type: "done", success: true, summary: "ok" }]], { usage: { inputTokens: 100, outputTokens: 10 } });
+    const { session, events } = makeSession(dev, p);
+    await session.run("click To");
+    expect(events.filter((e) => e.type === "usage").map((e) => (e as { turn?: number }).turn)).toEqual([1, 2]);
   });
 });

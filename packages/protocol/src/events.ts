@@ -33,12 +33,16 @@ export type SessionEvent =
   | { type: "policy"; at: number; callId: string; seq: number; verdict: PolicyVerdict; reasons: string[] }
   | { type: "confirmation"; at: number; callId: string; seq: number; approved: boolean; by: string }
   | { type: "action_result"; at: number; callId: string; seq: number; ok: boolean; message?: string; ms: number }
-  | { type: "usage"; at: number; usage: Usage; costUsd?: number; model?: string }
+  /** Tokens of one model call. `turn` is the session turn it belongs to. inputTokens are new (uncached) input. */
+  | { type: "usage"; at: number; usage: Usage; costUsd?: number; model?: string; turn?: number }
   | { type: "pilot_fallback"; at: number; from: string; to: string; reason: string }
   | { type: "user_message"; at: number; text: string }
   /** A local reflex ran instead of a model turn (interactive use only). */
   | { type: "reflex"; at: number; text: string; name: string }
-  /** Where one action's time went (see StepTiming). Sent after the action's result. */
+  /**
+   * Where one action's time went (see StepTiming). Sent once the core has waited for the app after
+   * the action (or knows it will not), so it can come after later events of the same turn.
+   */
   | ({ type: "step_timing"; at: number } & StepTiming)
   /**
    * The user touched the mouse or keyboard: the core released every key and button it held
@@ -63,15 +67,22 @@ export interface SessionOutcome {
 }
 
 /**
- * Six moments of one action, in the session's clock (ms since epoch). A moment the interface
+ * Seven moments of one action, in the session's clock (ms since epoch). A moment the interface
  * cannot see is left out, never estimated: no first token from a pilot that does not stream it,
- * no inject or done for an action that never reached the device.
+ * no inject or done for an action that never reached the device, no settle time when the core
+ * did not wait for the app (realtime runs, the last action before the run ended).
  * - screenshotAt: the turn's observation (screenshot) was in hand
  * - requestAt: the turn's request went to the model
  * - firstTokenAt: the first model output arrived (shared by all actions of the turn)
  * - actionReadyAt: this action was parsed and handed to the core
  * - injectAt: the core started sending input for it to the device (after resolution and policy)
  * - doneAt: the device finished it
+ * - settledAt: the app's screen stopped changing after it (the core's settle wait saw it quiet;
+ *   when the wait timed out first, the end of the wait and `settled: false`)
+ *
+ * `appWaitMs` is how long the core was blocked waiting for the app after this action (the settle
+ * wait before the next action of the reply, or before the next turn's screenshot). It includes
+ * the quiet window the wait needs to call the screen stable.
  */
 export interface StepTiming {
   callId: string;
@@ -84,4 +95,7 @@ export interface StepTiming {
   actionReadyAt: number;
   injectAt?: number;
   doneAt?: number;
+  settledAt?: number;
+  settled?: boolean;
+  appWaitMs?: number;
 }

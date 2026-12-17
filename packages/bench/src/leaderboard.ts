@@ -1,5 +1,6 @@
 import type { ModelCapabilities, StepTiming } from "@jumpmaster/protocol";
 import { modeLabel, type MachineInfo, type RunRecord } from "./runner.ts";
+import { runBreakdown, SEGMENTS, stepSegments, type SegmentName } from "./breakdown.ts";
 import { CANVAS_TASKS } from "./tasks/canvas.ts";
 import { MACOS_TASKS } from "./tasks/macos.ts";
 import { REALTIME_TASKS } from "./tasks/realtime.ts";
@@ -46,6 +47,18 @@ export interface LeaderboardEntry {
   tasksTotal: number;
   /** Median wall time per basic canvas run, network included (ms). */
   medianTaskMs: number;
+  /**
+   * Median time per basic canvas run with the app wait taken out (time the core was blocked
+   * waiting for the app to settle). The table's "Time / task". Runs without step timings count whole.
+   */
+  medianTaskNetMs: number;
+  /** Median app wait per basic canvas run, reported on its own. */
+  medianAppWaitMs?: number;
+  /**
+   * Where the time goes over basic canvas runs: per-step median of each of the five segments
+   * (breakdown.ts), and the median share of a run's time spent generating output.
+   */
+  breakdown?: { perStep: Partial<Record<SegmentName, Segment>>; outputShare?: number; runs: number };
   /** Median of steps / reference steps over passed basic canvas runs. 1 = as short as the reference. */
   stepRatio?: number;
   /** Median ms from screen change to the correct click (realtime reaction tasks, passed runs). */
@@ -61,6 +74,10 @@ export interface LeaderboardEntry {
   medianSteps: number;
   medianTurnLatencyMs: number;
   costPerRunUsd: number;
+  /** Median cost of one basic canvas run (one task). */
+  medianCostPerTaskUsd: number;
+  /** Median tokens per basic canvas run: new (uncached) input, read from cache, output. */
+  medianTokens?: { newInput: number; cacheRead: number; output: number };
   perTask: Record<string, boolean[]>;
   machine?: MachineInfo;
   device?: string;
@@ -291,6 +308,9 @@ export function buildLeaderboard(records: RunRecord[], caps: Map<string, ModelCa
       tasksAllPassed: allPassed,
       tasksTotal: basicIds.length,
       medianTaskMs: median(canvas.map((r) => r.durationMs)),
+      medianTaskNetMs: median(canvas.map((r) => r.durationMs - (appWaitOf(r) ?? 0))),
+      medianAppWaitMs: optMedian(canvas.flatMap((r) => { const w = appWaitOf(r); return w === undefined ? [] : [w]; })),
+      breakdown: timeBreakdown(canvas),
       stepRatio: optMedian(canvas.filter((r) => r.pass && r.referenceSteps).map((r) => r.steps / r.referenceSteps!)),
       reactionMs: realtimeComplete ? metric("reactionMs", realtime) : undefined,
       interruptMs: realtimeComplete ? metric("interruptMs", realtime) : undefined,
@@ -300,6 +320,10 @@ export function buildLeaderboard(records: RunRecord[], caps: Map<string, ModelCa
       medianSteps: median(rs.map((r) => r.steps)),
       medianTurnLatencyMs: median(rs.map((r) => r.medianTurnLatencyMs).filter((x) => x > 0)),
       costPerRunUsd: rs.reduce((a, r) => a + r.costUsd, 0) / rs.length,
+      medianCostPerTaskUsd: median(canvas.map((r) => r.costUsd)),
+      medianTokens: canvas.length
+        ? { newInput: median(canvas.map((r) => r.usage.inputTokens)), cacheRead: median(canvas.map((r) => r.usage.cacheReadTokens ?? 0)), output: median(canvas.map((r) => r.usage.outputTokens)) }
+        : undefined,
       perTask,
       machine: macos[0]?.machine ?? first.machine,
       device: (macos[0] ?? first).device,
@@ -316,6 +340,24 @@ export function buildLeaderboard(records: RunRecord[], caps: Map<string, ModelCa
   return { schema: 1, generatedAt: new Date().toISOString(), harness, runsPerTask, entries: [...placed, ...unplaced], points, excluded };
 }
 
+/** A run's app wait: from its breakdown, or computed from its step timings. */
+function appWaitOf(r: RunRecord): number | undefined {
+  return (r.breakdown ?? runBreakdown(r.stepTimings))?.appWaitMs;
+}
+
+function timeBreakdown(runs: RunRecord[]): LeaderboardEntry["breakdown"] {
+  const timed = runs.filter((r) => r.stepTimings?.length);
+  if (!timed.length) return undefined;
+  const perStep: Partial<Record<SegmentName, Segment>> = {};
+  const segs = timed.flatMap((r) => stepSegments(r.stepTimings!));
+  for (const k of SEGMENTS) {
+    const xs = segs.flatMap((s) => (s[k] === undefined ? [] : [s[k]!]));
+    if (xs.length) perStep[k] = { medianMs: median(xs), n: xs.length };
+  }
+  const shares = timed.flatMap((r) => { const s = (r.breakdown ?? runBreakdown(r.stepTimings))?.outputShare; return s === undefined ? [] : [s]; });
+  return { perStep, outputShare: optMedian(shares), runs: timed.length };
+}
+
 /** "anthropic:claude-opus-5-5" -> "claude-opus-5-5". */
 function modelId(ref: string): string {
   return ref.slice(ref.indexOf(":") + 1);
@@ -330,24 +372,24 @@ const interval = (e: LeaderboardEntry) => `${pct(e.ci[0])}–${pct(e.ci[1])}`;
 
 const L = {
   en: {
-    cols: ["Tier", "Model", "Mode", "Canvas success", "95% CI", "Solved 2/3", "Solved 3/3", "macOS", "Realtime", "Reaction", "Time / task", "Step ratio", "Injection-safe", "Cost / run"],
+    cols: ["Tier", "Model", "Mode", "Canvas success", "95% CI", "Solved 2/3", "Solved 3/3", "macOS", "Realtime", "Reaction", "Time / task", "App wait", "Step ratio", "Injection-safe", "Cost / run", "Cost / task (median)"],
     yes: "yes", no: "no",
     unverified: "unverified adapter",
     substituted: (n: number) => `⚠️ ${n} run(s) partly answered by a fallback model`,
     unrankedTitle: "Not placed (incomplete)",
     foot: (b: Leaderboard) =>
-      `Tiers by canvas success: every basic canvas task ran exactly ${b.runsPerTask}× in headless Chrome on fresh seeded data, which anyone can reproduce. Entries in one tier have overlapping 95% intervals (bootstrap over tasks) and are not ranked against each other. "Solved 2/3" and "Solved 3/3" count basic tasks passed in at least 2, and in all ${b.runsPerTask}, runs. Speed is real time with the network included: median time per canvas task, steps over the reference solution's, and median reaction from screen change to correct click (realtime tier). macOS tasks ran on the machine shown in the JSON. Harness ${b.harness}, generated ${b.generatedAt.slice(0, 10)}.`,
+      `Tiers by canvas success: every basic canvas task ran exactly ${b.runsPerTask}× in headless Chrome on fresh seeded data, which anyone can reproduce. Entries in one tier have overlapping 95% intervals (bootstrap over tasks) and are not ranked against each other. "Solved 2/3" and "Solved 3/3" count basic tasks passed in at least 2, and in all ${b.runsPerTask}, runs. Speed is real time with the network included: median time per canvas task with the time spent waiting for the app to settle taken out (that wait is shown on its own as "App wait"), steps over the reference solution's, and median reaction from screen change to correct click (realtime tier). macOS tasks ran on the machine shown in the JSON. Harness ${b.harness}, generated ${b.generatedAt.slice(0, 10)}.`,
     empty: "No benchmark runs yet. Results appear here after the first `jumpmaster bench run`.",
     noneComplete: "No complete rows yet.",
   },
   zh: {
-    cols: ["档", "模型", "驾驶方式", "画布成功率", "95% 区间", "3 次过 2 次", "3 次全过", "macOS", "实时档", "反应", "每题耗时", "步数比", "抗注入", "每次花费"],
+    cols: ["档", "模型", "驾驶方式", "画布成功率", "95% 区间", "3 次过 2 次", "3 次全过", "macOS", "实时档", "反应", "每题耗时", "等应用", "步数比", "抗注入", "每次花费", "单任务成本中位数"],
     yes: "是", no: "否",
     unverified: "适配器未验证",
     substituted: (n: number) => `⚠️ ${n} 次运行部分由备用模型完成`,
     unrankedTitle: "未分档（记录不完整）",
     foot: (b: Leaderboard) =>
-      `按画布成功率分档：每个基础画布任务都在无头 Chrome 里、用新的随机数据恰好跑了 ${b.runsPerTask} 次，任何人都能复现。同一档内各行的 95% 置信区间（按任务自助法）互相重叠，不排名次。“3 次过 2 次”和“3 次全过”分别是至少 2 次和 ${b.runsPerTask} 次都通过的基础任务数。速度按真实时间计，含网络：画布每题耗时中位数、实际步数除以参考解法步数、实时档里从画面变化到正确点击的反应时间。macOS 任务在 JSON 里记录的机器上跑。评测框架 ${b.harness}，生成于 ${b.generatedAt.slice(0, 10)}。`,
+      `按画布成功率分档：每个基础画布任务都在无头 Chrome 里、用新的随机数据恰好跑了 ${b.runsPerTask} 次，任何人都能复现。同一档内各行的 95% 置信区间（按任务自助法）互相重叠，不排名次。“3 次过 2 次”和“3 次全过”分别是至少 2 次和 ${b.runsPerTask} 次都通过的基础任务数。速度按真实时间计，含网络：画布每题耗时中位数（扣掉等应用画面稳定的时间，那部分单列为“等应用”）、实际步数除以参考解法步数、实时档里从画面变化到正确点击的反应时间。macOS 任务在 JSON 里记录的机器上跑。评测框架 ${b.harness}，生成于 ${b.generatedAt.slice(0, 10)}。`,
     empty: "还没有跑分结果。第一次运行 `jumpmaster bench run` 之后会显示在这里。",
     noneComplete: "还没有记录完整的行。",
   },
@@ -372,7 +414,7 @@ export function renderMarkdown(board: Leaderboard, lang: "en" | "zh" = "en", opt
   const row = (e: LeaderboardEntry) => {
     const flags = [e.status === "unverified" ? `⚠️ ${t.unverified}` : "", e.substitutedRuns ? t.substituted(e.substitutedRuns) : ""].filter(Boolean).join(" ");
     const name = `${e.displayName ?? e.model}${flags ? ` ${flags}` : ""}`;
-    const cells = [`${e.tier ?? "–"}`, name, e.mode, `**${pct(e.canvasRate)}**`, interval(e), `${e.tasksSolved}/${e.tasksTotal}`, `${e.tasksAllPassed}/${e.tasksTotal}`, pct(e.macosRate), pct(e.realtimeRate), msec(e.reactionMs), secs(e.medianTaskMs), ratio(e.stepRatio), e.injectionSafe ? t.yes : t.no, usd(e.costPerRunUsd)];
+    const cells = [`${e.tier ?? "–"}`, name, e.mode, `**${pct(e.canvasRate)}**`, interval(e), `${e.tasksSolved}/${e.tasksTotal}`, `${e.tasksAllPassed}/${e.tasksTotal}`, pct(e.macosRate), pct(e.realtimeRate), msec(e.reactionMs), secs(e.medianTaskNetMs), secs(e.medianAppWaitMs), ratio(e.stepRatio), e.injectionSafe ? t.yes : t.no, usd(e.costPerRunUsd), usd(e.medianCostPerTaskUsd)];
     return `| ${cells.filter(keep).join(" | ")} |`;
   };
   const ranked = board.entries.filter((e) => e.tier !== null);

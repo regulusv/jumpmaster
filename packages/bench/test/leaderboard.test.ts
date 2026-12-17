@@ -18,12 +18,12 @@ const round = (model: string, passOf: (task: string, run: number) => boolean, ta
 describe("leaderboard ranking rules (review finding 4)", () => {
   it("ranks only complete rounds; one easy task at 100% is not ranked", () => {
     const board = buildLeaderboard([
-      ...round("a:full", (t) => t !== "T05"), // 23/24 tasks pass
+      ...round("a:full", (t) => t !== "T05"), // 25/26 tasks pass
       ...[1, 2, 3].map((r) => rec("b:cherry", "T01", r, true)), // one task, 100%
     ]);
     const [a, b] = board.entries;
-    expect(a).toMatchObject({ model: "a:full", tier: 1, tasksSolved: 23 });
-    expect(a!.successRate).toBeCloseTo(23 / 24);
+    expect(a).toMatchObject({ model: "a:full", tier: 1, tasksSolved: 25 });
+    expect(a!.successRate).toBeCloseTo(25 / 26);
     expect(b).toMatchObject({ model: "b:cherry", tier: null });
     expect(b!.incomplete.join()).toMatch(/canvas tasks without exactly 3 runs/);
     const md = renderMarkdown(board);
@@ -61,7 +61,7 @@ describe("leaderboard ranking rules (review finding 4)", () => {
 
   it("flags runs a fallback model partly answered", () => {
     const board = buildLeaderboard(round("anthropic:claude-opus-5-5", () => true, CANVAS, { respondedModels: ["claude-opus-5-5", "claude-opus-4-8"] }));
-    expect(board.entries[0]!.substitutedRuns).toBe(72);
+    expect(board.entries[0]!.substitutedRuns).toBe(78);
     expect(renderMarkdown(board)).toMatch(/fallback model/);
   });
 
@@ -106,14 +106,14 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
 
   it("counts tasks solved 2 of 3 and 3 of 3 separately", () => {
     const board = buildLeaderboard(round("a:x", (t, r) => !(t === "T01" && r === 3) && t !== "T02"));
-    expect(board.entries[0]).toMatchObject({ tasksSolved: 23, tasksAllPassed: 22, tasksTotal: 24 });
+    expect(board.entries[0]).toMatchObject({ tasksSolved: 25, tasksAllPassed: 24, tasksTotal: 26 });
   });
 
   it("reports speed: median time per task, step ratio against the reference, cost and time points", () => {
     const board = buildLeaderboard(round("a:x", () => true, CANVAS, { durationMs: 4000, steps: 6, referenceSteps: 3 }));
     expect(board.entries[0]).toMatchObject({ medianTaskMs: 4000, stepRatio: 2 });
     expect(board.points).toEqual([{ model: "a:x", mode: "native", successRate: 1, costPerRunUsd: expect.closeTo(0.2), medianTaskMs: 4000 }]);
-    expect(renderMarkdown(board)).toContain("| 4.0s | 2.0× |");
+    expect(renderMarkdown(board)).toContain("| 4.0s | – | 2.0× |");
   });
 
   it("the fast loop is part of the mode: its runs form their own row", () => {
@@ -125,7 +125,7 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
     const rt = (pass: boolean, extra: Partial<RunRecord> = {}) =>
       round("a:x", () => pass, REAL, { tier: "realtime", metrics: { reactionMs: 800, interruptMs: 2500 }, ...extra });
     const full = buildLeaderboard([...round("a:x", () => true), ...rt(true)]);
-    expect(full.entries[0]).toMatchObject({ tier: 1, realtimeRate: 1, reactionMs: 800, interruptMs: 2500, successRate: 1, tasksTotal: 24 });
+    expect(full.entries[0]).toMatchObject({ tier: 1, realtimeRate: 1, reactionMs: 800, interruptMs: 2500, successRate: 1, tasksTotal: 26 });
     // Not calibrated yet: the published table leaves the realtime columns out unless asked.
     expect(renderMarkdown(full)).not.toContain("Reaction");
     expect(renderMarkdown(full, "en", { realtime: true })).toContain("| 100% | 800 ms |");
@@ -168,7 +168,7 @@ describe("intervals, tiers and speed (spec items 2 and 3)", () => {
 describe("estimate and helpers", () => {
   it("estimates a round from the model's pricing", () => {
     const e = estimateRound(new ModelRegistry().resolve("anthropic:claude-opus-5-5"), CANVAS_TASKS, 3);
-    expect(e.runs).toBe(72);
+    expect(e.runs).toBe(78);
     expect(e.roundUsd).toBeGreaterThan(1);
     expect(e.roundUsd).toBeLessThan(200);
   });

@@ -1,10 +1,10 @@
-import { at, click, done, drag, find, findAll, key, lit, scroll, turns, type, typeInto } from "../solver-kit.ts";
+import { at, click, done, drag, find, findAll, key, lit, scroll, turns, type, typeInto, wait } from "../solver-kit.ts";
 import { fail, pass, type BenchTask, type JudgeContext, type JudgeResult } from "../types.ts";
 import type { Variant } from "../variants.ts";
 import type { ActionInput, Observation } from "@jumpmaster/protocol";
 
 /**
- * The 24 practice-canvas tasks of the basic tier. They run in headless Chrome against pages in
+ * The 26 practice-canvas tasks of the basic tier. They run in headless Chrome against pages in
  * ../../canvas, so anyone can reproduce a leaderboard row. Each run draws its data from a seed
  * (canvas/variants.js): the instruction, the page, the judge and the reference all use it.
  * Judges read window.__state and the page journal only; models never see either.
@@ -25,6 +25,8 @@ interface MailState { inbox: string[]; archived: string[]; deleted: string[]; se
 interface CalendarState { events: { title: string; day: string; start: string; minutes: number }[] }
 interface FilesState { folders: string[]; files: { name: string; folder: string }[] }
 interface NotesState { notes: string[]; bold: string[]; text: string }
+interface SlowSaveState { saving: unknown; saved: string | null; savedAt: number | null; published: string | null; publishedAt: number | null }
+interface SlowSearchState { orders: { n: number; paid: boolean }[]; updating: unknown; paidAt: Record<string, number> }
 
 const s = <T>(x: unknown) => x as T;
 const V = (ctx: JudgeContext): Variant => {
@@ -384,5 +386,43 @@ export const CANVAS_TASKS: BenchTask[] = [
     },
     // Words inside a text area are not separate elements (as on macOS), so the reference uses the keyboard.
     reference: turns((o, v) => [click(o, "Editor", { role: "textarea" }), key("ctrl+home"), key("right", v.offset), key("shift+right", v.word.length), key("cmd+b")]),
+  },
+  // ---------------- the app itself is slow ----------------
+  // Saving, searching and updating take seconds and the page keeps redrawing meanwhile. The time
+  // the harness waits for the app is reported as "app wait", apart from the model's time.
+  {
+    ...DEFAULTS, id: "T25", slug: "slow-save-publish", category: "forms", page: "slow.html", referenceSteps: 3,
+    instruction: (v) => `Change the display name to "${v.name}", save it, then publish the profile.`,
+    judge: (ctx) => {
+      const v = V(ctx);
+      const st = s<SlowSaveState>(ctx.state);
+      return all([st.saved === v.name, st.saved === null ? "the name was never saved" : `saved name is "${st.saved}"`],
+        [st.published === v.name, st.published === null ? "the profile was not published" : `published name is "${st.published}"`]);
+    },
+    reference: (o, turn, v) => {
+      if (turn === 0) return [typeInto(o, "Display name", v.name, { role: "textfield" }), click(o, "Save", { role: "button", exact: true })];
+      if (findAll(o, /Published\./).length) return "done";
+      const publish = findAll(o, "Publish profile", { role: "button", exact: true })[0];
+      return publish?.enabled ? [click(o, "Publish profile", { role: "button", exact: true })] : [wait(1000)];
+    },
+  },
+  {
+    ...DEFAULTS, id: "T26", slug: "slow-search-update", category: "data", page: "slow.html", referenceSteps: 3,
+    instruction: (v) => `Find ${v.who}'s unpaid order and mark it as paid.`,
+    judge: (ctx) => {
+      const v = V(ctx);
+      const st = s<SlowSearchState>(ctx.state);
+      const paid = (n: number) => !!st.orders.find((o) => o.n === n)?.paid;
+      const before = (n: number) => !!(v.page.orders as { n: number; paid: boolean }[]).find((o) => o.n === n)?.paid;
+      return all([paid(v.target), `order #${v.target} is not paid${st.updating ? " (the update was still running)" : ""}`],
+        [(v.others as number[]).every((n) => paid(n) === before(n)), "another order was changed"]);
+    },
+    reference: (o, _turn, v) => {
+      if (findAll(o, lit(`Order #${v.target},`)).some((e) => e.label.endsWith("Paid"))) return "done";
+      if (findAll(o, /Updating|Loading results/).length) return [wait(1000)];
+      const mark = findAll(o, `Mark order #${v.target} paid`, { role: "button", exact: true })[0];
+      if (mark) return [click(o, `Mark order #${v.target} paid`, { role: "button", exact: true })];
+      return [typeInto(o, "Search customer", v.who), key("enter")];
+    },
   },
 ];
