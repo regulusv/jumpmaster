@@ -13,7 +13,9 @@
 
 [中文](README.zh-CN.md) · [Leaderboard](#-leaderboard) · [Quick start](#-quick-start) · [How scoring works](docs/benchmark.md) · [Add a model](docs/adding-a-model.md) · [Roadmap](#-roadmap)
 
-<!-- TODO before launch: replace with a 15-second GIF of `jumpmaster run ... --show` solving a canvas task -->
+<img src="docs/media/demo.gif" width="760" alt="Jumpmaster demo: Gemini 3.5 Flash-Lite moves kanban cards, fills a form, and ignores a prompt injection">
+
+<sub>Real, unedited runs. Frames are the screenshots the model saw; the red marks show the action it chose.</sub>
 
 </div>
 

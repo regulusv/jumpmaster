@@ -8,6 +8,10 @@
 
 [English](README.md) · [榜单](#-榜单) · [快速开始](#-快速开始) · [评分规则](docs/benchmark.md) · [接入新模型](docs/adding-a-model.md) · [路线图](#️-路线图)
 
+<img src="docs/media/demo.gif" width="760" alt="Jumpmaster 演示：Gemini 3.5 Flash-Lite 拖看板卡片、填表、无视提示注入">
+
+<sub>真实运行，未剪辑。画面就是模型看到的截图，红色标记是它选的动作。</sub>
+
 </div>
 
 ---
