@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Pilot, PilotEvent, SessionEvent, StepTiming, TurnInput } from "@anydive/protocol";
-import { ScriptedPilot } from "@anydive/providers";
+import type { Pilot, PilotEvent, SessionEvent, StepTiming, TurnInput } from "@jumpmaster/protocol";
+import { ScriptedPilot } from "@jumpmaster/providers";
 import { TAKEOVER_NOTE } from "../src/index.ts";
 import { el, mailDesktop, makeSession } from "./helpers.ts";
 

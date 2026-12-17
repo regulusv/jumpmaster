@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findChrome } from "@anydive/device";
-import { rectCenter, type SessionEvent, type SessionOutcome } from "@anydive/protocol";
+import { findChrome } from "@jumpmaster/device";
+import { rectCenter, type SessionEvent, type SessionOutcome } from "@jumpmaster/protocol";
 import { at, CI_SEEDS, click, find, findAll, judgeRun, judgeUntouched, key, MAX_MISSES, R05_BUILD_MS, R05_MAX_EARLY, REALTIME_LIMITS, REALTIME_TASKS, referenceStepsFor, settleFor, typeInto, variantFor, verifyReference, wait, type SolveFn } from "../src/index.ts";
 
 /** Spec item 6: realtime tier. Every task has a timed reference solution that CI runs. */

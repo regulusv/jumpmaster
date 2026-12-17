@@ -1,6 +1,6 @@
-import { FakeDevice, type FakeElementSpec } from "@anydive/device";
-import type { Pilot, SessionEvent } from "@anydive/protocol";
-import { ScriptedPilot, type ScriptStep } from "@anydive/providers";
+import { FakeDevice, type FakeElementSpec } from "@jumpmaster/device";
+import type { Pilot, SessionEvent } from "@jumpmaster/protocol";
+import { ScriptedPilot, type ScriptStep } from "@jumpmaster/providers";
 import { autoApprove, PolicyEngine, Session, type Confirmer, type SessionOptions } from "../src/index.ts";
 
 /** A small desktop: a compose window with To/Subject/Body, a Send button, a password field. */

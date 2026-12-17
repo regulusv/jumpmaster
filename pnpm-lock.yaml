@@ -197,19 +197,19 @@ importers:
 
   apps/cli:
     dependencies:
-      '@anydive/bench':
+      '@jumpmaster/bench':
         specifier: workspace:*
         version: link:../../packages/bench
-      '@anydive/core':
+      '@jumpmaster/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@anydive/device':
+      '@jumpmaster/device':
         specifier: workspace:*
         version: link:../../packages/device
-      '@anydive/protocol':
+      '@jumpmaster/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@anydive/providers':
+      '@jumpmaster/providers':
         specifier: workspace:*
         version: link:../../packages/providers
       commander:
@@ -218,22 +218,22 @@ importers:
 
   packages/bench:
     dependencies:
-      '@anydive/core':
+      '@jumpmaster/core':
         specifier: workspace:*
         version: link:../core
-      '@anydive/device':
+      '@jumpmaster/device':
         specifier: workspace:*
         version: link:../device
-      '@anydive/protocol':
+      '@jumpmaster/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@anydive/providers':
+      '@jumpmaster/providers':
         specifier: workspace:*
         version: link:../providers
 
   packages/core:
     dependencies:
-      '@anydive/protocol':
+      '@jumpmaster/protocol':
         specifier: workspace:*
         version: link:../protocol
       smol-toml:
@@ -243,16 +243,16 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@anydive/device':
+      '@jumpmaster/device':
         specifier: workspace:*
         version: link:../device
-      '@anydive/providers':
+      '@jumpmaster/providers':
         specifier: workspace:*
         version: link:../providers
 
   packages/device:
     dependencies:
-      '@anydive/protocol':
+      '@jumpmaster/protocol':
         specifier: workspace:*
         version: link:../protocol
       playwright-core:
@@ -270,7 +270,7 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.21.0
         version: 1.21.0(zod@4.6.7)
-      '@anydive/protocol':
+      '@jumpmaster/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@google/genai':
@@ -280,7 +280,7 @@ importers:
         specifier: 7.75.0
         version: 7.75.0(google-auth-library@10.9.1)(ws@8.23.2)(zod@4.6.7)
     devDependencies:
-      '@anydive/device':
+      '@jumpmaster/device':
         specifier: workspace:*
         version: link:../device
 

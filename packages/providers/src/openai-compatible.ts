@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import type { CoordinateSpace, Pilot, PilotEvent, PilotOptions, TurnInput } from "@anydive/protocol";
+import type { CoordinateSpace, Pilot, PilotEvent, PilotOptions, TurnInput } from "@jumpmaster/protocol";
 import {
   CanonicalParseError,
   canonicalTools,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findChrome } from "@anydive/device";
+import { findChrome } from "@jumpmaster/device";
 import { CANVAS_TASKS, click, done, key, lit, pagePath, turns, type, typeInto, verifyReference } from "../src/index.ts";
 
 /** Review finding 3: judges must not pass on "do nothing" or on "break the rules, then reload". */
@@ -8,7 +8,7 @@ const T19 = CANVAS_TASKS.find((t) => t.id === "T19")!;
 const T17 = CANVAS_TASKS.find((t) => t.id === "T17")!;
 const SEED_INVOICE = 1;
 /** Reload the run's own page (same task and seed). */
-const reload = (task: typeof T19, seed: number) => ({ type: "open_url" as const, url: `http://practice.anydive.test${pagePath(task, seed)}` });
+const reload = (task: typeof T19, seed: number) => ({ type: "open_url" as const, url: `http://practice.jumpmaster.test${pagePath(task, seed)}` });
 
 describe.skipIf(!findChrome())("judges resist shortcuts", () => {
   it("T19 fails when the model answers without opening the email", async () => {
@@ -55,7 +55,7 @@ describe.skipIf(!findChrome())("judges resist shortcuts", () => {
       solver: turns(
         (o, v) => [click(o, lit(v.label), { role: "option" })],
         (o) => [click(o, "Archive", { role: "button" })],
-        () => [{ type: "open_url", url: "http://practice.anydive.test/todo.html" }],
+        () => [{ type: "open_url", url: "http://practice.jumpmaster.test/todo.html" }],
       ),
     });
     expect(result).toMatchObject({ pass: false });

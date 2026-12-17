@@ -8,7 +8,7 @@
   <div class="row" style="margin-top:10px"><button id="clear-done" class="danger">Delete completed</button></div>
 </div></main>
 <script>
-const V = AnyDiveVariants.forPage("T04").page;
+const V = JumpmasterVariants.forPage("T04").page;
 const p = params();
 __state = persistent({ items: V.items.map((i) => ({ ...i })) });
 let seq = Math.max(0, ...__state.items.map((i) => i.id));

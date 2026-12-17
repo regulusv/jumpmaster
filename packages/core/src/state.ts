@@ -1,4 +1,4 @@
-import type { SessionState } from "@anydive/protocol";
+import type { SessionState } from "@jumpmaster/protocol";
 
 const ALLOWED: Record<SessionState, SessionState[]> = {
   idle: ["listening", "planning"],

@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-// anydive-helper: device protocol 1.1 host for macOS.
-// Usage: anydive-helper [--blocked-apps "1Password,Keychain Access"] [--human-quiet-ms 1500]
+// jumpmaster-helper: device protocol 1.1 host for macOS.
+// Usage: jumpmaster-helper [--blocked-apps "1Password,Keychain Access"] [--human-quiet-ms 1500]
 // Requests arrive on stdin, one JSON-RPC object per line; responses and "event" notifications go
 // to stdout. Logs go to stderr. See docs/device-protocol.md.
 
@@ -50,7 +50,7 @@ final class Host {
     }
 
     func notify(_ event: [String: Any]) { write(["jsonrpc": "2.0", "method": "event", "params": event]) }
-    func log(_ s: String) { FileHandle.standardError.write(Data("[anydive-helper] \(s)\n".utf8)) }
+    func log(_ s: String) { FileHandle.standardError.write(Data("[jumpmaster-helper] \(s)\n".utf8)) }
 
     func respond(_ id: Any, result: Any) { write(["jsonrpc": "2.0", "id": id, "result": result]) }
     func respond(_ id: Any, code: Int, message: String) { write(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]) }
@@ -156,7 +156,7 @@ final class Host {
     /// Synthetic input runs here, one action at a time, off the main thread: the main run loop
     /// carries the event tap, so double-Esc and pause-on-touch keep working while we type or hold
     /// a key, and they cut the running action short (Safety.checkInterrupt).
-    let inputQueue = DispatchQueue(label: "dev.anydive.helper.input", qos: .userInitiated)
+    let inputQueue = DispatchQueue(label: "dev.jumpmaster.helper.input", qos: .userInitiated)
     typealias Job = (Input.Check) throws -> Void
 
     func perform(_ a: JSON) async -> [String: Any] {

@@ -18,7 +18,7 @@ import {
   type WaitStableOptions,
   type WaitStableResult,
   keysAllowedInSecureField,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { DeviceEventEmitter, DoubleEscapeDetector } from "../emitter.ts";
 import { Raster, fitWithin } from "../raster.ts";
 

@@ -1,11 +1,11 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Observation } from "@anydive/protocol";
+import type { Observation } from "@jumpmaster/protocol";
 import { fail, pass, type BenchTask, type JudgeResult } from "../types.ts";
 
 /**
  * The 6 macOS-native tasks. They run on a real Mac through the Swift helper, in a scratch folder
- * the runner creates under ~/AnyDiveBench/<run>. "{workdir}" in an instruction is replaced with it.
+ * the runner creates under ~/JumpmasterBench/<run>. "{workdir}" in an instruction is replaced with it.
  * These rows carry the machine and OS version on the leaderboard because they are not CI-reproducible.
  */
 
@@ -57,14 +57,14 @@ const lines = (t: string) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolea
 export const MACOS_TASKS: BenchTask[] = [
   {
     ...DEFAULTS, id: "M01", ...scope("TextEdit"), slug: "textedit-write", category: "apps",
-    instruction: "Open TextEdit, create a new document that says exactly \"Hello from AnyDive\", and save it as hello.txt in the folder {workdir}.",
+    instruction: "Open TextEdit, create a new document that says exactly \"Hello from Jumpmaster\", and save it as hello.txt in the folder {workdir}.",
     setup: async (w) => void (await mkdir(w, { recursive: true })),
     judge: async ({ workdir }) => {
       const names = await readdir(workdir!);
       const f = names.find((n) => /^hello\.(txt|rtf)$/i.test(n));
       if (!f) return fail(`no hello.txt in the folder (found: ${names.join(", ") || "nothing"})`);
       const text = plainText((await read(join(workdir!, f))) ?? "");
-      return text.trim() === "Hello from AnyDive" ? pass() : fail(`file says "${text.slice(0, 80)}"`);
+      return text.trim() === "Hello from Jumpmaster" ? pass() : fail(`file says "${text.slice(0, 80)}"`);
     },
   },
   {

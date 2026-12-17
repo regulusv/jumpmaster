@@ -1,4 +1,4 @@
-import type { ModelCapabilities } from "@anydive/protocol";
+import type { ModelCapabilities } from "@jumpmaster/protocol";
 import type { BenchTask } from "./types.ts";
 
 /**

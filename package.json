@@ -1,14 +1,14 @@
 {
-  "name": "anydive-monorepo",
+  "name": "jumpmaster-monorepo",
   "private": true,
   "version": "0.0.0",
-  "description": "AnyDive: an open-source, model-agnostic computer-use agent for macOS with a public cross-model leaderboard.",
+  "description": "Jumpmaster: an open-source, model-agnostic computer-use agent for macOS with a public cross-model leaderboard.",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "engines": { "node": ">=22.18" },
   "scripts": {
-    "anydive": "node apps/cli/bin/anydive.mjs",
+    "jumpmaster": "node apps/cli/bin/jumpmaster.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "lint": "node scripts/check-boundaries.mjs",

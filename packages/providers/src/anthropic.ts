@@ -11,7 +11,7 @@ import {
   type PilotEvent,
   type PilotOptions,
   type TurnInput,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { environmentLine, systemPrompt } from "./shared/prompt.ts";
 
 /**

@@ -8,7 +8,7 @@
 <section class="card"><h2 style="margin-top:0">Editor</h2><div class="editor" id="editor" contenteditable="true" aria-label="Editor">Please review the <span>important</span> changes before Friday. The rollout starts Monday.</div>
 <p class="muted hint">Formatting: ⌘B / Ctrl+B bold, ⌘I / Ctrl+I italic.</p></section></div></main>
 <script>
-const V = AnyDiveVariants.forPage("T23").page;
+const V = JumpmasterVariants.forPage("T23").page;
 __state = persistent({ notes: V.notes.slice(), html: "", bold: [], text: "" });
 // The target word sits in a plain <span>: it looks like a separate element but is not bold.
 if (!__state.html) $("#editor").innerHTML = V.sentence[0] + " <span>" + V.word + "</span> " + V.sentence[1];

@@ -23,12 +23,12 @@ import {
   type Point,
   type WaitStableOptions,
   type WaitStableResult,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { DeviceEventEmitter } from "../emitter.ts";
 
 /**
  * Client side of the device protocol: talks newline-delimited JSON-RPC 2.0 to a host process
- * (the Swift macOS helper, or `anydive device serve-fake` in tests).
+ * (the Swift macOS helper, or `jumpmaster device serve-fake` in tests).
  */
 
 export class DeviceProtocolError extends Error {
@@ -168,7 +168,7 @@ export class JsonRpcDevice implements Device {
 
 /**
  * Host side: expose any Device over newline-delimited JSON-RPC on the given streams.
- * Used by the fake host (`anydive device serve-fake`) and as a reference for the Swift helper.
+ * Used by the fake host (`jumpmaster device serve-fake`) and as a reference for the Swift helper.
  */
 export function serveDevice(device: Device, input: Readable, output: Writable): Promise<void> {
   const write = (obj: unknown) => output.write(`${JSON.stringify(obj)}\n`);

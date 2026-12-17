@@ -1,5 +1,5 @@
 # Manual leaderboard round on the canvas tasks. macOS tasks need a real, permissioned Mac and
-# are run locally (`anydive bench run --mac`). Costs real money: check `anydive bench estimate` first.
+# are run locally (`jumpmaster bench run --mac`). Costs real money: check `jumpmaster bench estimate` first.
 name: bench
 on:
   workflow_dispatch:
@@ -39,8 +39,8 @@ jobs:
         run: |
           args=""
           for m in $MODELS; do args="$args -m $m"; done
-          pnpm anydive bench run $args --tasks canvas --runs "$RUNS" --out runs/ci
-          pnpm anydive bench report runs/ci --json runs/ci/leaderboard.json
+          pnpm jumpmaster bench run $args --tasks canvas --runs "$RUNS" --out runs/ci
+          pnpm jumpmaster bench report runs/ci --json runs/ci/leaderboard.json
       - uses: actions/upload-artifact@v4
         with:
           name: bench-runs

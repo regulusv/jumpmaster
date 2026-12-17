@@ -2,17 +2,17 @@ import { mkdir, writeFile, appendFile } from "node:fs/promises";
 import { homedir, cpus, platform, release, arch, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultPolicyConfig, OUT_OF_SCOPE, PolicyEngine, Session, type Confirmer, type PilotSlot } from "@anydive/core";
-import { BrowserDevice } from "@anydive/device";
-import type { Device, DeviceAction, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, StepTiming, Usage } from "@anydive/protocol";
-import { SolverPilot } from "@anydive/providers";
+import { defaultPolicyConfig, OUT_OF_SCOPE, PolicyEngine, Session, type Confirmer, type PilotSlot } from "@jumpmaster/core";
+import { BrowserDevice } from "@jumpmaster/device";
+import type { Device, DeviceAction, DeviceHello, DrivingMode, Frame, ObserveOptions, SessionEvent, SessionOutcome, StepTiming, Usage } from "@jumpmaster/protocol";
+import { SolverPilot } from "@jumpmaster/providers";
 import { instructionFor, referenceStepsFor, type BenchTask, type JudgeContext, type JudgeResult, type RunTiming, type SolveFn } from "./types.ts";
 import { deriveSeed, newSeed, variantFor, type Variant } from "./variants.ts";
 
 export const HARNESS_VERSION = "0.1.0-preview.1";
 export const CANVAS_DIR = fileURLToPath(new URL("../canvas/", import.meta.url));
 /** Fake origin the browser device serves the canvas pages at. Never resolved over the network. */
-export const CANVAS_ORIGIN = "http://practice.anydive.test";
+export const CANVAS_ORIGIN = "http://practice.jumpmaster.test";
 
 export interface BenchModel {
   ref: string;
@@ -45,10 +45,10 @@ export function machineInfo(): MachineInfo {
 
 /**
  * Where the run happened, for timing columns (network time is never subtracted). Set
- * ANYDIVE_REGION (e.g. "us-east", "cn-shanghai") for published rounds; otherwise the time zone.
+ * JUMPMASTER_REGION (e.g. "us-east", "cn-shanghai") for published rounds; otherwise the time zone.
  */
 export function regionInfo(): string {
-  return process.env.ANYDIVE_REGION || Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
+  return process.env.JUMPMASTER_REGION || Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown";
 }
 
 export interface RunRecord {
@@ -160,7 +160,7 @@ export async function canvasDevice(task: BenchTask, opts: { seed: number; headle
 export interface RunOptions {
   /** macOS tasks: spawns the native helper. Without it, macOS tasks are skipped. */
   macDevice?: () => Promise<Device>;
-  /** Where macOS scratch folders go. Default ~/AnyDiveBench. */
+  /** Where macOS scratch folders go. Default ~/JumpmasterBench. */
   workRoot?: string;
   /** Write records, event logs and final screenshots here. */
   outDir?: string;
@@ -200,7 +200,7 @@ export async function runOnce(task: BenchTask, model: BenchModel, run: number, o
     rd = await canvasDevice(task, { seed, headless: opts.headless });
   } else {
     if (!opts.macDevice) throw new Error(`${task.id} needs a Mac (macOS helper)`);
-    workdir = join(opts.workRoot ?? join(homedir(), "AnyDiveBench"), `${task.id}-${slug(model.ref)}-${run}-${Date.now()}`);
+    workdir = join(opts.workRoot ?? join(homedir(), "JumpmasterBench"), `${task.id}-${slug(model.ref)}-${run}-${Date.now()}`);
     await task.setup?.(workdir);
     const device = await opts.macDevice();
     rd = { device, state: async () => ({ state: undefined }), close: () => device.close() };
@@ -448,7 +448,7 @@ export function referenceModel(): BenchModel {
   };
 }
 
-/** Run a task's reference solution. Used by tests and `anydive bench verify` to prove each task is solvable. */
+/** Run a task's reference solution. Used by tests and `jumpmaster bench verify` to prove each task is solvable. */
 export async function verifyReference(
   task: BenchTask,
   opts: { seed?: number; headless?: boolean; /** Play this script instead of the reference (judge tests). */ solver?: SolveFn } = {},

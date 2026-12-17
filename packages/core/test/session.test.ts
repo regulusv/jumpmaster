@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CallResult } from "@anydive/protocol";
-import { ScriptedPilot } from "@anydive/providers";
+import type { CallResult } from "@jumpmaster/protocol";
+import { ScriptedPilot } from "@jumpmaster/providers";
 import { autoReject, type Confirmer } from "../src/index.ts";
 import { el, mailDesktop, makeSession, pt } from "./helpers.ts";
 

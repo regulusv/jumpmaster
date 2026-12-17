@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findChrome } from "@anydive/device";
+import { findChrome } from "@jumpmaster/device";
 import { ALL_TASKS, CANVAS_TASKS, CI_SEEDS, MACOS_TASKS, judgeUntouched, referenceStepsFor, variantFor, verifyReference } from "../src/index.ts";
 
 const chrome = findChrome();

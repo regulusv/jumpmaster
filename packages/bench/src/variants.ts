@@ -18,7 +18,7 @@ interface VariantsApi {
   tasks: string[];
 }
 
-export const Variants = (globalThis as unknown as { AnyDiveVariants: VariantsApi }).AnyDiveVariants;
+export const Variants = (globalThis as unknown as { JumpmasterVariants: VariantsApi }).JumpmasterVariants;
 
 export function variantFor(task: string, seed: number): Variant {
   const v = Variants.forTask(task, seed);

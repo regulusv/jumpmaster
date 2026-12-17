@@ -1,4 +1,4 @@
-import { ModelCapabilitiesSchema, type ModelCapabilities, type ModelCapabilitiesInput } from "@anydive/protocol";
+import { ModelCapabilitiesSchema, type ModelCapabilities, type ModelCapabilitiesInput } from "@jumpmaster/protocol";
 
 /**
  * Built-in capability descriptors. `status: "verified"` means the fields were checked against the

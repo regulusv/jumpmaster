@@ -1,6 +1,6 @@
 # Architecture
 
-AnyDive has three layers. Only the bottom one touches the machine; only the middle one knows about models.
+Jumpmaster has three layers. Only the bottom one touches the machine; only the middle one knows about models.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐

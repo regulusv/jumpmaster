@@ -1,6 +1,6 @@
-# anydive-helper (macOS)
+# jumpmaster-helper (macOS)
 
-The only part of AnyDive that sees the screen and moves the mouse. It speaks [device protocol 1.1](../../docs/device-protocol.md) on stdio and never uses the network.
+The only part of Jumpmaster that sees the screen and moves the mouse. It speaks [device protocol 1.1](../../docs/device-protocol.md) on stdio and never uses the network.
 
 ## Build
 
@@ -8,12 +8,12 @@ Requires macOS 14+ and the Xcode command line tools.
 
 ```sh
 swift build -c release
-.build/release/anydive-helper --blocked-apps "1Password,Keychain Access"   # the CLI starts it for you
+.build/release/jumpmaster-helper --blocked-apps "1Password,Keychain Access"   # the CLI starts it for you
 ```
 
 ## Permissions
 
-Grant these to the app that runs the helper (your terminal, or the AnyDive app later) in System Settings → Privacy & Security:
+Grant these to the app that runs the helper (your terminal, or the Jumpmaster app later) in System Settings → Privacy & Security:
 
 | Permission | Needed for |
 |---|---|
@@ -21,7 +21,7 @@ Grant these to the app that runs the helper (your terminal, or the AnyDive app l
 | Accessibility | element list, clicking and typing |
 | Input Monitoring | pausing when you touch the mouse or keyboard, double-Esc emergency stop |
 
-`anydive doctor` shows which are missing.
+`jumpmaster doctor` shows which are missing.
 
 ## What it enforces
 

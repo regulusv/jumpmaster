@@ -7,7 +7,7 @@ import { z } from "zod";
 
 /**
  * User configuration: one TOML file, shared by the CLI and (later) the settings UI.
- * Default location: ~/.anydive/config.toml (override with ANYDIVE_CONFIG or --config).
+ * Default location: ~/.jumpmaster/config.toml (override with JUMPMASTER_CONFIG or --config).
  */
 
 const ModelRef = z.string().regex(/^[a-z0-9][a-z0-9._-]*:.+$/, 'expected "provider:model"');
@@ -66,11 +66,11 @@ export const ConfigSchema = z.object({
 export type Config = z.infer<typeof ConfigSchema>;
 
 export function defaultConfigPath(): string {
-  return process.env.ANYDIVE_CONFIG ?? join(homedir(), ".anydive", "config.toml");
+  return process.env.JUMPMASTER_CONFIG ?? join(homedir(), ".jumpmaster", "config.toml");
 }
 
-export function anydiveHome(): string {
-  return process.env.ANYDIVE_HOME ?? join(homedir(), ".anydive");
+export function jumpmasterHome(): string {
+  return process.env.JUMPMASTER_HOME ?? join(homedir(), ".jumpmaster");
 }
 
 export async function loadConfig(path = defaultConfigPath()): Promise<{ config: Config; path: string; exists: boolean }> {
@@ -88,7 +88,7 @@ export function parseConfig(toml: string): Config {
   return ConfigSchema.parse(parseToml(toml));
 }
 
-export const EXAMPLE_CONFIG = `# AnyDive configuration. Keys are read from the environment (or the macOS Keychain), never from this file.
+export const EXAMPLE_CONFIG = `# Jumpmaster configuration. Keys are read from the environment (or the macOS Keychain), never from this file.
 
 [pilot]
 model = "anthropic:claude-opus-5-5"      # provider:model

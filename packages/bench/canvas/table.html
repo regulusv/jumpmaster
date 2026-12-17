@@ -5,7 +5,7 @@
 <main><table id="t" aria-label="Staff"></table>
 <div class="card" style="width:560px;margin-top:16px"><label for="answer">Answer</label><div class="row"><input type="text" id="answer" autocomplete="off"><button class="primary" id="submit-answer">Submit</button></div><p id="answer-status" class="muted"></p></div></main>
 <script>
-const V = AnyDiveVariants.forPage("T15").page;
+const V = JumpmasterVariants.forPage("T15").page;
 const cols = ["Name", "Department", "City", "Salary"];
 __state = persistent({ rows: V.rows.map((r) => ({ ...r })), answer: null, edits: 0 });
 function fmt(c, v) { return c === "Salary" ? "$" + Number(v).toLocaleString("en-US") : String(v); }

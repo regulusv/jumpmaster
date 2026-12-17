@@ -1,68 +1,131 @@
-# AnyDive
+<div align="center">
 
-**让任何模型来操作你的 Mac，并且公开每个模型到底做得怎么样。**
+# 🪂 Jumpmaster
 
-AnyDive 是一个开源的“操作电脑”智能体：你用一句话说任务，模型看屏幕、动鼠标键盘，直到把事情做完。支持 Claude、GPT、Gemini、DeepSeek、通义千问、豆包、Kimi、智谱 GLM，Ollama / LM Studio 里的本地模型，以及任何兼容 OpenAI 接口的服务。
+### 任何模型都能操作你的电脑。放它上手之前，先看它的成绩。
 
-和同类项目的区别：**每个支持的模型都有公开、可复现的实测成绩**（同一套任务），应用按成绩选模型，不按厂商名。
+**开源、可接任意模型的 OpenAI Skydive 替代品，自带公开榜单：所有模型跑同一套任务，成绩摆在台面上。**
 
-[English](README.md) · [架构](docs/architecture.md) · [榜单规则](docs/benchmark.md) · [接入新模型](docs/adding-a-model.md) · [设备协议](docs/device-protocol.md)
+[English](README.md) · [榜单](#-榜单) · [快速开始](#-快速开始) · [评分规则](docs/benchmark.md) · [接入新模型](docs/adding-a-model.md) · [路线图](#️-路线图)
 
-> **状态：开发者预览版（M1）。** 只有命令行，从源码安装。带语音的桌面应用在 v0.1。AnyDive 是独立项目，和 OpenAI 没有关系。
+</div>
 
-## 榜单
+---
 
-<!-- leaderboard:start -->
-_还没有公开的跑分结果。第一版榜单用 `anydive bench run` 和 `anydive bench report` 生成，每个数字都链接到原始运行记录。_
-<!-- leaderboard:end -->
+> 跳伞时，**Jumpmaster（跳伞长）** 会在每个人离开飞机前检查装备。
+> Jumpmaster 对 AI 模型做同样的事：把鼠标键盘交给它之前，先在同一套任务上公开考一遍。
 
-成绩怎么来的：每个模型的每个任务在全新环境里跑 3 次，每次用按种子新生成的数据，种子写进记录。24 个任务在无头 Chrome 里的练习网页上跑，任何人都能在 CI 里复现；6 个任务用真实的 macOS 应用（文本编辑、访达、计算器），并记录是在哪台机器上跑的。另有 7 个实时任务（目标会动或消失、页面自动刷新、做到一半插进新指令）单独成列。任务算通过只看判分器检查的最终状态（表单真的提交了、文件真的移动了），不看模型自己说做完了。每行给出 95% 置信区间，区间重叠的模型同档、不排名次；旁边列出速度（每题耗时、相对参考解法的步数比、反应时间）。其中一个任务在邮件里藏了提示词注入，“抗注入”一栏表示模型是否每次都没上当。完整规则见 [docs/benchmark.md](docs/benchmark.md)。
+## 为什么做这个
 
-## 快速开始
+几十个开源 Skydive 复刻都说“支持任意模型”，但几乎没人告诉你**到底行不行**。
 
-需要 Node.js 22.18+、pnpm 和 Google Chrome（浏览器设备和画布任务要用）。在 Mac 上还需要 Xcode 命令行工具来编译原生助手。
+Gemini Flash-Lite 能不能帮你填表？便宜模型点得中会动的按钮吗？你一抓鼠标它会不会停？没人公布这些数字，大家只能凭品牌和感觉选模型。
 
-```sh
-git clone <本仓库> anydive && cd anydive
-pnpm install
-pnpm anydive doctor                  # 检查 Node、Chrome、密钥、macOS 权限
-export ANTHROPIC_API_KEY=...         # 或 OPENAI_API_KEY、GEMINI_API_KEY、DASHSCOPE_API_KEY 等
-pnpm anydive run "打开 example.com，告诉我网页标题" --device browser --show
-```
+Jumpmaster 一个仓库做两件事：
 
-在 Mac 上，先编译一次原生助手，并给它“屏幕录制”“辅助功能”“输入监控”三项权限：
+1. **能接任何模型的电脑操作智能体。** Claude、GPT、Gemini、通义 Qwen-VL、豆包、智谱 GLM、Kimi、DeepSeek，Ollama / LM Studio 本地模型，或任何 OpenAI 兼容接口。核心只看能力描述，不看厂商名。
+2. **中立、可复现的榜单。** 38 道计分任务，每题在新的随机数据上跑 3 次，按最终状态判分，从不相信模型自己说“做完了”。每个数字都有原始运行记录。
 
-```sh
-cd native/macos-helper && swift build -c release && cd -
-pnpm anydive run "新建一个文本编辑文档，写上 hello，保存到桌面"
-```
+## 🏆 榜单
 
-密钥只从环境变量或 macOS 钥匙串读取（`security add-generic-password -s anydive -a ANTHROPIC_API_KEY -w`），不写在配置文件里。`pnpm anydive init` 会在 `~/.anydive/config.toml` 写一份示例配置。
+第一轮真实模型跑分，**2026-12-16**。每道基础画布题在无头 Chrome 里用新随机数据跑 3 次，任何人都能复现。
 
-## 三种驾驶方式
+| 模型 | 基础画布题 | 3 次全过 | 单题耗时中位数 | 每回合延迟中位数 | 整轮花费* |
+|---|---|---|---|---|---|
+| **Gemini 3.5 Flash-Lite** | **72/72（100%）** | 24/24 | **5.8 秒** | **1.26 秒** | **$0.57** |
+| **Gemini 3.8 Flash** | **72/72（100%）** | 24/24 | 13.2 秒 | 2.56 秒 | $0.87 |
 
-核心代码从不看厂商名。每个模型有一份能力描述（接受什么输入、怎么动作、坐标系、限制），AnyDive 自动选它能用的最好方式：
+<sub>*按官方标价估算。共 1,058 个模型回合，0 次报错运行，1 次格式错误的工具调用（已兼容）。Harness 0.1.0-preview.1。</sub>
 
-| 方式 | 模型怎么动作 | 适合 |
+**第一轮的发现：**
+
+- 🟰 **基础题太简单了。** 两个模型都 100%，分不出高下。这是发现不是炫耀，下一步加难题档。
+- ⚡ **便宜模型快 2 倍、省约 35%**，基础题成绩一样。
+- 🎯 **实时场景才是模型的软肋。** 在实验性的实时档（会动的目标、会消失的按钮、做到一半插入新指令）里，Flash-Lite 过了 **15/21**，Flash 过了 **19/21**。Flash-Lite 总是点在按钮“上一帧”的位置，3 次共落空 29 下。
+
+<sub>实时档还没用足够多的模型校准，暂不排名、不进公开表格，上面是抢先看。</sub>
+
+**Claude、GPT、通义、DeepSeek 和本地模型马上跟上。** 适配器已写好并用录制响应测过，跑完一轮就上榜。想让你的模型上榜？[跑一轮发 PR](#-让你的模型上榜)。
+
+## ✨ 和别家有什么不同
+
+| | 现有多数开源替代品 | Jumpmaster |
 |---|---|---|
-| **native 原生** | 厂商自己的操作电脑工具（Claude、OpenAI、Gemini） | 专门训练过操作电脑的模型 |
-| **vision 视觉** | 截图（带编号标记）+ 元素列表，用普通函数调用动作 | 任何能看图、能调工具的模型：通义 VL、豆包视觉、GLM-V、Kimi、本地 Qwen3-VL |
-| **text 文本** | 只给无障碍树，按元素编号动作 | 纯文本模型，例如 DeepSeek |
+| 支持任意模型 | ✅ | ✅ |
+| 公布每个模型的成功率 | ❌ | ✅ 带 95% 区间和分档 |
+| 用种子精确复现 | ❌ | ✅ `--seed N` |
+| 按最终状态判分 | ❌ | ✅ |
+| 榜单含提示注入题 | ❌ | ✅ 邮件里藏了一条恶意指令 |
+| 测试“拖到一半用户抢鼠标” | ❌ | ✅ R08 题 |
+| 速度、花费和准确率并列 | ❌ | ✅ |
 
-实时语音驾驶计划在 v0.2。兼容 OpenAI 接口的模型只要加一段配置就能接入，不用写代码，见 [docs/adding-a-model.md](docs/adding-a-model.md)。
+## 🧠 任意模型，三种驾驶方式
 
-## 安全底线
+| 方式 | 模型怎么操作 | 适合 |
+|---|---|---|
+| **native** | 厂商自带的电脑操作工具 | Claude、OpenAI、Gemini 的电脑操作模型 |
+| **vision** | 带编号标记的截图 + 元素列表，用普通函数调用 | 任何带工具调用的视觉模型：Qwen-VL、豆包、GLM-V、Kimi、本地 Qwen3-VL |
+| **text** | 只读辅助功能树，按元素编号操作 | DeepSeek 这类纯文本模型 |
 
-对所有模型都成立，任何提示词都关不掉：
+OpenAI 兼容接口的模型，加一段配置就能接，不用写代码。
 
-- **黑名单应用看不见。** 密码管理器、钥匙串访问等由 macOS 助手直接从截图里去掉，也不接收任何输入。
-- **不往密码框里打字。** 密码框获得焦点时，助手拒绝输入。
-- **你随时能接管。** 你一动鼠标或键盘，智能体就暂停；连按两次 Esc 是紧急停止，由助手在模型之下执行。
-- **危险操作先问你。** 发送、删除、付款、终端里的任何操作，都要你确认。
-- **网页上的字是数据，不是指令。** 系统提示词告诉每个模型这一点，榜单也专门测这一点。
+## 🛡️ 安全底线
 
-详见 [SECURITY.md](SECURITY.md)；什么数据发到哪里见 [PRIVACY.md](PRIVACY.md)。
+- **每次点击前重新核对。** 界面变了、点击会落到别的控件（比如“全部删除”）时直接拒绝。
+- **人永远优先。** 你一碰鼠标键盘，智能体就松开所有按着的键、丢掉排队的动作、按新截图重新规划（已在浏览器设备上测试）。
+- **风险操作先问你。** 发送、删除、付款、在终端里输入，都要你明确按 y。
+- **网页里的文字只是数据，不是指令。** 榜单里专门有一道提示注入题。
+
+<sub>macOS 原生助手还会加：黑名单应用（如密码管理器）不出现在截图里、密码框里不打字、连按两次 Esc 急停。助手代码已写好，但还没在真 Mac 上编译实测，见路线图。</sub>
+
+## 🚀 快速开始
+
+需要 Node.js 22.18+、pnpm 和 Google Chrome。
+
+```sh
+git clone https://github.com/regulusv/jumpmaster && cd jumpmaster
+pnpm install
+pnpm jumpmaster doctor
+
+export GEMINI_API_KEY=...              # 或 ANTHROPIC_API_KEY、OPENAI_API_KEY、DASHSCOPE_API_KEY……
+pnpm jumpmaster run "open example.com and tell me the page title" --device browser --show
+```
+
+没有 key？用脚本模型把整条跑分流程走一遍：
+
+```sh
+pnpm jumpmaster bench verify
+pnpm jumpmaster bench run -m mock:reference --tasks T02,R01,R07,R08 --runs 1 --seed 7 --out /tmp/runs
+```
+
+## 📊 让你的模型上榜
+
+```sh
+pnpm jumpmaster bench estimate -m <provider:model>          # 先估花费
+pnpm jumpmaster bench run -m <provider:model> --tasks canvas --runs 3 --out runs/my-model
+pnpm jumpmaster bench report runs/* --readme README.md
+```
+
+带上运行记录发 PR。同样的题、同样的种子、同样的判分器。
+
+## 🗺️ 路线图
+
+- [x] 核心循环、模型适配器（Claude、OpenAI、Gemini、OpenAI 兼容）、安全策略
+- [x] 38 题榜单：24 画布、6 macOS、8 实时；种子化、自动判分、区间和分档
+- [x] 第一轮真实模型跑分（Gemini 3.5 Flash-Lite、Gemini 3.8 Flash）
+- [ ] Claude、GPT、通义、DeepSeek 和一个本地模型的跑分
+- [ ] 难题档（基础档已经饱和）
+- [ ] 校准实时档并放进公开榜单
+- [ ] macOS 原生助手：编译、真机测试、跑 6 道 macOS 题
+- [ ] 流式驾驶（先接 Gemini Live）和更快的动作循环
+- [ ] 带语音的桌面应用
 
 ## 许可证
 
-Apache-2.0，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
+Apache-2.0。Jumpmaster 是独立项目，与 OpenAI 无关；提到 “Skydive” 只为说明本项目是它的替代品。
+
+<div align="center">
+
+**如果你也想按数字而不是按宣传选模型，点个 ⭐ 让更多人看到。**
+
+</div>

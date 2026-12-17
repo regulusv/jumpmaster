@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ActionSchema, type AxElement, type Observation } from "@anydive/protocol";
+import { ActionSchema, type AxElement, type Observation } from "@jumpmaster/protocol";
 import { defaultPolicyConfig, fromScreen, labelScore, OUT_OF_SCOPE, parseConfig, PolicyEngine, regionToScreen, SessionStateMachine, toScreen } from "../src/index.ts";
 
 const frame = { width: 640, height: 400, region: { x: 0, y: 0, width: 1280, height: 800 } };

@@ -6,7 +6,7 @@
 <body><header class="app"><h1>Mail</h1><span class="muted" id="folder">Inbox</span></header>
 <main><div class="layout"><div class="list" role="listbox" aria-label="Messages" id="list"></div><article class="read" id="read" aria-label="Reading pane"><p class="muted">Select a message.</p></article></div></main>
 <script>
-const V = AnyDiveVariants.forPage("T17").page;
+const V = JumpmasterVariants.forPage("T17").page;
 const mails = V.mails;
 __state = persistent({ inbox: mails.map((m) => m.id), archived: [], deleted: [], sent: [], opened: [] });
 let current = null, composing = null;

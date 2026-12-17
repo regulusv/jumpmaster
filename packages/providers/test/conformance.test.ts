@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Pilot, PilotEvent, TurnInput } from "@anydive/protocol";
+import type { Pilot, PilotEvent, TurnInput } from "@jumpmaster/protocol";
 import { AnthropicPilot, createPilot, GeminiPilot, HALTED_TEXT, ModelRegistry, OpenAICompatiblePilot, OpenAIPilot } from "../src/index.ts";
 import { observation, PNG_B64, replayFetch, sse } from "./replay.ts";
 

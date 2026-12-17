@@ -55,7 +55,7 @@ describe("JSON-RPC device protocol", () => {
 
 describe.skipIf(!findChrome())("browser device", () => {
   it("serves local sites hermetically and refuses password typing", async () => {
-    const dev = await BrowserDevice.launch({ sites: { "http://t.anydive.test": new URL("./fixtures/", import.meta.url).pathname }, startUrl: "http://t.anydive.test/login.html", width: 640, height: 400 });
+    const dev = await BrowserDevice.launch({ sites: { "http://t.jumpmaster.test": new URL("./fixtures/", import.meta.url).pathname }, startUrl: "http://t.jumpmaster.test/login.html", width: 640, height: 400 });
     try {
       const obs = await dev.observe({ maxLongEdge: 640 });
       const pw = obs.elements!.find((e) => e.secure)!;
@@ -72,7 +72,7 @@ describe.skipIf(!findChrome())("browser device", () => {
   });
 
   it("simulated user input: the device refuses input while the user is active, release_all lets go, a held key stops early", async () => {
-    const dev = await BrowserDevice.launch({ sites: { "http://t.anydive.test": new URL("./fixtures/", import.meta.url).pathname }, startUrl: "http://t.anydive.test/login.html", width: 640, height: 400, humanQuietMs: 300 });
+    const dev = await BrowserDevice.launch({ sites: { "http://t.jumpmaster.test": new URL("./fixtures/", import.meta.url).pathname }, startUrl: "http://t.jumpmaster.test/login.html", width: 640, height: 400, humanQuietMs: 300 });
     try {
       const seen: string[] = [];
       dev.onEvent((e) => seen.push(e.type));

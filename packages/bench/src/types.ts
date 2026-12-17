@@ -1,6 +1,6 @@
-import type { HumanScript } from "@anydive/device";
-import type { Observation, SessionEvent, SessionOutcome } from "@anydive/protocol";
-import type { ActionInput, TurnInput } from "@anydive/protocol";
+import type { HumanScript } from "@jumpmaster/device";
+import type { Observation, SessionEvent, SessionOutcome } from "@jumpmaster/protocol";
+import type { ActionInput, TurnInput } from "@jumpmaster/protocol";
 import type { Variant } from "./variants.ts";
 
 /** Where a task runs. Canvas tasks are reproducible in CI; macOS tasks need a real Mac. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FakeDevice } from "@anydive/device";
-import { ScriptedPilot } from "@anydive/providers";
+import { FakeDevice } from "@jumpmaster/device";
+import { ScriptedPilot } from "@jumpmaster/providers";
 import { autoReject } from "../src/index.ts";
 import { el, makeSession, pt } from "./helpers.ts";
 

@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
-import { anydiveHome, defaultConfigPath, EXAMPLE_CONFIG, JsonlLogger, loadConfig, Session, type Config } from "@anydive/core";
-import { serveDevice, findChrome } from "@anydive/device";
-import { chooseMode, supportedModes, type DrivingMode, type ReasoningLevel, type SessionEvent } from "@anydive/protocol";
+import { jumpmasterHome, defaultConfigPath, EXAMPLE_CONFIG, JsonlLogger, loadConfig, Session, type Config } from "@jumpmaster/core";
+import { serveDevice, findChrome } from "@jumpmaster/device";
+import { chooseMode, supportedModes, type DrivingMode, type ReasoningLevel, type SessionEvent } from "@jumpmaster/protocol";
 import {
   ALL_TASKS,
   buildLeaderboard,
@@ -23,8 +23,8 @@ import {
   Variants,
   verifyReference,
   type RunRecord,
-} from "@anydive/bench";
-import { observeOptionsFor } from "@anydive/providers";
+} from "@jumpmaster/bench";
+import { observeOptionsFor } from "@jumpmaster/providers";
 import {
   apiKeyFor,
   benchModelFor,
@@ -80,7 +80,7 @@ async function config(path?: string): Promise<Config> {
 export async function main(argv: string[]): Promise<number> {
   let code = 0;
   const program = new Command()
-    .name("anydive")
+    .name("jumpmaster")
     .description("Let any model drive your computer. Every model has public, reproducible scores.")
     .version(VERSION)
     .option("-c, --config <path>", "config file", defaultConfigPath())
@@ -284,7 +284,7 @@ async function runCommand(task: string, o: RunOpts, configPath: string): Promise
   const fallbacks = (o.fallback.length ? o.fallback : cfg.pilot.fallback).map((r) => reg.resolve(r));
   const kind = o.device ?? defaultDeviceKind(cfg);
   const dev = await openDevice(cfg, { kind, url: o.url, show: o.show, onStderr: (l) => o.verbose && console.error(dim(`[helper] ${l}`)) });
-  const logger = cfg.log.enabled ? new JsonlLogger(cfg.log.dir ?? join(anydiveHome(), "logs"), `${Date.now()}`) : undefined;
+  const logger = cfg.log.enabled ? new JsonlLogger(cfg.log.dir ?? join(jumpmasterHome(), "logs"), `${Date.now()}`) : undefined;
   try {
     const hello = await dev.hello();
     const stopProblem = stopSwitchProblem(kind, hello.capabilities);
@@ -387,7 +387,7 @@ async function benchRun(o: BenchRunOpts, configPath: string): Promise<number> {
   if (!o.mac && tasks.some((t) => t.surface === "macos")) console.log(dim("macOS tasks skipped (add --mac on a Mac with the helper built)."));
   if (o.mac && process.platform !== "darwin") throw new Error("--mac needs a Mac");
   const bin = o.mac ? helperPath(cfg) : undefined;
-  if (o.mac && !bin) throw new Error("anydive-helper not found; build native/macos-helper first");
+  if (o.mac && !bin) throw new Error("jumpmaster-helper not found; build native/macos-helper first");
   await mkdir(o.out, { recursive: true });
   const perModel = tasks.filter((t) => o.mac || t.surface === "canvas").length * o.runs;
   const n = models.length * perModel;
@@ -434,20 +434,20 @@ async function doctor(configPath: string): Promise<number> {
   const warn = (m: string) => console.log(`${yellow("!")} ${m}`);
   const bad = (m: string) => (problems++, console.log(`${red("✗")} ${m}`));
   const mi = machineInfo();
-  ok(`AnyDive ${VERSION} · Node ${mi.node} · ${mi.os} ${mi.arch}`);
+  ok(`Jumpmaster ${VERSION} · Node ${mi.node} · ${mi.os} ${mi.arch}`);
   const [maj, min] = process.versions.node.split(".").map(Number) as [number, number];
   if (maj < 22 || (maj === 22 && min < 18)) bad("Node 22.18+ is required");
   let cfg: Config | undefined;
   try {
     const loaded = await loadConfig(configPath);
     cfg = loaded.config;
-    loaded.exists ? ok(`config ${loaded.path}`) : warn(`no config at ${loaded.path} (defaults in use; \`anydive init\` writes one)`);
+    loaded.exists ? ok(`config ${loaded.path}`) : warn(`no config at ${loaded.path} (defaults in use; \`jumpmaster init\` writes one)`);
   } catch (err) {
     bad(`config: ${(err as Error).message}`);
   }
   cfg ??= (await loadConfig(join(REPO_ROOT, "does-not-exist.toml"))).config;
   const chrome = cfg.device.chrome_path ?? findChrome();
-  chrome ? ok(`browser device: ${chrome}`) : warn("no Chrome/Chromium found: the browser device and canvas benchmark need one (set ANYDIVE_CHROME)");
+  chrome ? ok(`browser device: ${chrome}`) : warn("no Chrome/Chromium found: the browser device and canvas benchmark need one (set JUMPMASTER_CHROME)");
   const reg = buildRegistry(cfg);
   try {
     const m = reg.resolve(cfg.pilot.model);
@@ -467,7 +467,7 @@ async function doctor(configPath: string): Promise<number> {
         const p = h.permissions;
         p?.screenRecording ? ok("Screen Recording permission") : bad("Screen Recording permission missing (System Settings → Privacy & Security)");
         p?.accessibility ? ok("Accessibility permission") : bad("Accessibility permission missing (System Settings → Privacy & Security)");
-        p?.inputMonitoring ? ok("Input Monitoring permission (human-input pause, double-Esc stop)") : bad("Input Monitoring permission missing: no pause-on-touch or double-Esc stop, so `anydive run` refuses the real desktop");
+        p?.inputMonitoring ? ok("Input Monitoring permission (human-input pause, double-Esc stop)") : bad("Input Monitoring permission missing: no pause-on-touch or double-Esc stop, so `jumpmaster run` refuses the real desktop");
         const stop = stopSwitchProblem("macos", h.capabilities);
         if (p?.inputMonitoring && stop) bad(`helper event tap not running: ${stop}`);
         await dev.close();

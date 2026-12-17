@@ -6,7 +6,7 @@ import {
   type Observation,
   type PolicyVerdict,
   type VendorSafetySignal,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { normalizeLabel } from "./resolver.ts";
 
 /**
@@ -55,7 +55,7 @@ export const DEFAULT_BLOCKED_APPS = [
   "钥匙串访问",
   "密码",
   "System Settings › Privacy & Security",
-  "AnyDive Settings",
+  "Jumpmaster Settings",
 ];
 
 export const DEFAULT_TERMINAL_APPS = ["Terminal", "终端", "iTerm2", "iTerm", "Warp", "Ghostty", "Alacritty", "kitty", "WezTerm", "Hyper"];

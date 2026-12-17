@@ -1,4 +1,4 @@
-import type { CoordinateSpace, Frame, Point, Rect } from "@anydive/protocol";
+import type { CoordinateSpace, Frame, Point, Rect } from "@jumpmaster/protocol";
 
 /** The part of a frame needed to map coordinates. */
 export type FrameGeometry = Pick<Frame, "width" | "height" | "region">;

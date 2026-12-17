@@ -1,4 +1,4 @@
-import type { Usage } from "@anydive/protocol";
+import type { Usage } from "@jumpmaster/protocol";
 
 export interface Pricing {
   inputPerMTok: number;

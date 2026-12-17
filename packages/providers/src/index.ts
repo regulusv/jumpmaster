@@ -1,4 +1,4 @@
-import type { DrivingMode, ModelCapabilities, ObserveOptions, Pilot, PilotOptions } from "@anydive/protocol";
+import type { DrivingMode, ModelCapabilities, ObserveOptions, Pilot, PilotOptions } from "@jumpmaster/protocol";
 import { AnthropicPilot } from "./anthropic.ts";
 import { GeminiPilot } from "./gemini.ts";
 import { OpenAIPilot } from "./openai.ts";

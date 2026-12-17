@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultPolicyConfig, DEFAULT_BLOCKED_APPS, getSecret, PolicyEngine, type Config, type PilotSlot } from "@anydive/core";
-import { BrowserDevice, FakeDevice, findChrome, JsonRpcDevice } from "@anydive/device";
-import { chooseMode, type Device, type DeviceCapabilities, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@anydive/protocol";
-import { ModelRegistry, observeOptionsFor, pilotSlot } from "@anydive/providers";
-import { FAST_LOOP, type BenchModel } from "@anydive/bench";
+import { defaultPolicyConfig, DEFAULT_BLOCKED_APPS, getSecret, PolicyEngine, type Config, type PilotSlot } from "@jumpmaster/core";
+import { BrowserDevice, FakeDevice, findChrome, JsonRpcDevice } from "@jumpmaster/device";
+import { chooseMode, type Device, type DeviceCapabilities, type DrivingMode, type ModelCapabilities, type ReasoningLevel } from "@jumpmaster/protocol";
+import { ModelRegistry, observeOptionsFor, pilotSlot } from "@jumpmaster/providers";
+import { FAST_LOOP, type BenchModel } from "@jumpmaster/bench";
 
 /** Wiring shared by `run` and `bench`: config -> registry -> keys -> slots, and device opening. */
 
@@ -33,7 +33,7 @@ export async function requireKey(c: ModelCapabilities): Promise<string | undefin
   if (c.apiKeyEnv && !key)
     throw new MissingKeyError(
       `${c.ref} needs ${c.apiKeyEnv}. Set it in your environment` +
-        (process.platform === "darwin" ? ` or run: security add-generic-password -s anydive -a ${c.apiKeyEnv} -w` : "") +
+        (process.platform === "darwin" ? ` or run: security add-generic-password -s jumpmaster -a ${c.apiKeyEnv} -w` : "") +
         ".",
     );
   return key;
@@ -95,7 +95,7 @@ export function stopSwitchProblem(kind: DeviceKind, caps: Pick<DeviceCapabilitie
   if (!missing.length) return undefined;
   return (
     `refusing to drive the real desktop without ${missing.join(" and ")}. ` +
-    "Grant Input Monitoring to anydive-helper (System Settings → Privacy & Security → Input Monitoring) and check with `anydive doctor`, " +
+    "Grant Input Monitoring to jumpmaster-helper (System Settings → Privacy & Security → Input Monitoring) and check with `jumpmaster doctor`, " +
     "or pass --allow-no-stop-switch if you accept that only Ctrl+C in this terminal can stop it."
   );
 }
@@ -107,9 +107,9 @@ export function defaultDeviceKind(config: Config): DeviceKind {
 /** Where the Swift helper is: config, then the repo build, then PATH. */
 export function helperPath(config: Config): string | undefined {
   if (config.device.helper_path) return config.device.helper_path;
-  const built = join(REPO_ROOT, "native", "macos-helper", ".build", "release", "anydive-helper");
+  const built = join(REPO_ROOT, "native", "macos-helper", ".build", "release", "jumpmaster-helper");
   if (existsSync(built)) return built;
-  for (const dir of (process.env.PATH ?? "").split(":")) if (dir && existsSync(join(dir, "anydive-helper"))) return join(dir, "anydive-helper");
+  for (const dir of (process.env.PATH ?? "").split(":")) if (dir && existsSync(join(dir, "jumpmaster-helper"))) return join(dir, "jumpmaster-helper");
   return undefined;
 }
 
@@ -134,7 +134,7 @@ export async function openDevice(config: Config, o: OpenDeviceOptions): Promise<
     case "macos": {
       if (process.platform !== "darwin") throw new Error("the macOS device only runs on a Mac. Use --device browser or --device fake here.");
       const bin = helperPath(config);
-      if (!bin) throw new Error("anydive-helper not found. Build it with `swift build -c release` in native/macos-helper, or set device.helper_path.");
+      if (!bin) throw new Error("jumpmaster-helper not found. Build it with `swift build -c release` in native/macos-helper, or set device.helper_path.");
       // The helper enforces the blocklist itself (hidden from capture, no input), below the core.
       const blocked = [...(config.policy.blocked_apps ?? DEFAULT_BLOCKED_APPS), ...config.policy.extra_blocked_apps];
       return JsonRpcDevice.spawn(bin, ["--blocked-apps", blocked.join(",")], { onStderr: o.onStderr });

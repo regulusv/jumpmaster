@@ -2,8 +2,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FakeDevice } from "@anydive/device";
-import { SolverPilot } from "@anydive/providers";
+import { FakeDevice } from "@jumpmaster/device";
+import { SolverPilot } from "@jumpmaster/providers";
 import { calculatorJudge, click, done, MACOS_TASKS, runOnce, turns, type BenchModel, type SolveFn } from "../src/index.ts";
 
 /**
@@ -38,7 +38,7 @@ function mac(display = "7,006,652"): FakeDevice {
 }
 
 async function run(solve: SolveFn, dev = mac()) {
-  const workRoot = await mkdtemp(join(tmpdir(), "anydive-scope-"));
+  const workRoot = await mkdtemp(join(tmpdir(), "jumpmaster-scope-"));
   const record = await runOnce(M02, scripted(solve), 1, { macDevice: async () => dev, workRoot });
   return { record, dev };
 }

@@ -18,14 +18,14 @@ export interface PageAxElement {
 
 /** Collect a flat accessibility summary of visible, meaningful elements. */
 export function collectElements(args: { max: number; point?: { x: number; y: number } }): PageAxElement[] | PageAxElement | null {
-  const w = window as unknown as { __anydiveSeq?: number; __anydiveIds?: WeakMap<Element, string> };
-  w.__anydiveSeq ??= 0;
-  w.__anydiveIds ??= new WeakMap();
-  const ids = w.__anydiveIds;
+  const w = window as unknown as { __jumpmasterSeq?: number; __jumpmasterIds?: WeakMap<Element, string> };
+  w.__jumpmasterSeq ??= 0;
+  w.__jumpmasterIds ??= new WeakMap();
+  const ids = w.__jumpmasterIds;
   const idOf = (el: Element): string => {
     let id = ids.get(el);
     if (!id) {
-      id = `e${++w.__anydiveSeq!}`;
+      id = `e${++w.__jumpmasterSeq!}`;
       ids.set(el, id);
     }
     return id;
@@ -98,7 +98,7 @@ export function collectElements(args: { max: number; point?: { x: number; y: num
     if (r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) return null;
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) return null;
-    if (el.closest('[aria-hidden="true"], [data-anydive-overlay]')) return null;
+    if (el.closest('[aria-hidden="true"], [data-jumpmaster-overlay]')) return null;
     // Clip by scrolling/overflow-hidden ancestors, so items scrolled out of a list are not offered.
     let l = Math.max(r.left, 0), t = Math.max(r.top, 0), rr = Math.min(r.right, vw), b = Math.min(r.bottom, vh);
     for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
@@ -211,7 +211,7 @@ export function waitQuiet(args: { quietMs: number; timeoutMs: number }): Promise
 /** Draw numbered marks over elements (set-of-marks). Returns nothing; call removeMarks after capture. */
 export function drawMarks(marks: { id: string; x: number; y: number }[]): void {
   const layer = document.createElement("div");
-  layer.setAttribute("data-anydive-marks", "");
+  layer.setAttribute("data-jumpmaster-marks", "");
   layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647";
   for (const m of marks) {
     const tag = document.createElement("div");
@@ -223,17 +223,17 @@ export function drawMarks(marks: { id: string; x: number; y: number }[]): void {
 }
 
 export function removeMarks(): void {
-  for (const el of Array.from(document.querySelectorAll("[data-anydive-marks]"))) el.remove();
+  for (const el of Array.from(document.querySelectorAll("[data-jumpmaster-marks]"))) el.remove();
 }
 
 export function setOverlayHidden(hidden: boolean): void {
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-anydive-overlay]")))
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-jumpmaster-overlay]")))
     el.style.visibility = hidden ? "hidden" : "visible";
 }
 
 export function drawAnnotation(a: { shape: string; rect: { x: number; y: number; width: number; height: number }; text?: string; ttlMs: number }): void {
   const el = document.createElement("div");
-  el.setAttribute("data-anydive-overlay", "");
+  el.setAttribute("data-jumpmaster-overlay", "");
   const { x, y, width, height } = a.rect;
   const radius = a.shape === "circle" ? "50%" : "4px";
   el.style.cssText = `position:fixed;left:${x - 4}px;top:${y - 4}px;width:${width + 8}px;height:${height + 8}px;border:3px solid #ff6a00;border-radius:${radius};pointer-events:none;z-index:2147483646`;

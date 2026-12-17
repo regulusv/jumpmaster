@@ -7,7 +7,7 @@ import {
   type Observation,
   type Point,
   type Target,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { CoordinateError, toScreen } from "./coords.ts";
 
 /**

@@ -1,7 +1,7 @@
-// AnyDive practice canvas: seeded task data.
+// Jumpmaster practice canvas: seeded task data.
 //
 // Every canvas task draws its data (names, amounts, order, which item is the target) from a seed.
-// The same file runs in the page (classic <script>, sets globalThis.AnyDiveVariants) and in Node
+// The same file runs in the page (classic <script>, sets globalThis.JumpmasterVariants) and in Node
 // (imported by packages/bench/src/variants.ts), so pages, instructions, judges and reference
 // solutions all compute from one source. Same seed, same data, on every machine.
 //
@@ -371,5 +371,5 @@
     return forTask(task, q.has("seed") ? Number(q.get("seed")) : 1);
   }
 
-  globalThis.AnyDiveVariants = { forTask, forPage, rng, mix, TIMES, LIMITS, R05_BUILD_MS, tasks: Object.keys(TASKS) };
+  globalThis.JumpmasterVariants = { forTask, forPage, rng, mix, TIMES, LIMITS, R05_BUILD_MS, tasks: Object.keys(TASKS) };
 })();

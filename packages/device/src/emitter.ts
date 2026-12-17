@@ -1,4 +1,4 @@
-import type { DeviceEvent } from "@anydive/protocol";
+import type { DeviceEvent } from "@jumpmaster/protocol";
 
 export class DeviceEventEmitter {
   #listeners = new Set<(e: DeviceEvent) => void>();

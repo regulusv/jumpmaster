@@ -1,5 +1,5 @@
-import { Raster } from "@anydive/device";
-import type { Observation } from "@anydive/protocol";
+import { Raster } from "@jumpmaster/device";
+import type { Observation } from "@jumpmaster/protocol";
 
 /**
  * Replay harness for adapter conformance tests: a fetch that answers each request with the next
@@ -7,7 +7,7 @@ import type { Observation } from "@anydive/protocol";
  *
  * The fixtures in this folder were written from the vendors' documentation and SDK type
  * definitions (2026-12-16). Re-record them against the live APIs before a leaderboard run:
- * `ANYDIVE_RECORD=1 pnpm test` is reserved for that and not implemented yet.
+ * `JUMPMASTER_RECORD=1 pnpm test` is reserved for that and not implemented yet.
  */
 
 export interface Captured {

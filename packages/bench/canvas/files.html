@@ -9,7 +9,7 @@
 <div id="namebox" class="row hidden" style="margin-bottom:10px"><input type="text" id="name-input" aria-label="Name" autocomplete="off"><button class="primary" id="name-ok">OK</button><button id="name-cancel">Cancel</button></div>
 <div role="listbox" aria-label="Files" id="list"></div></section></div></main>
 <script>
-const V = AnyDiveVariants.forPage("T21").page;
+const V = JumpmasterVariants.forPage("T21").page;
 __state = persistent({ folders: V.folders.slice(), files: V.files.map((f) => ({ ...f })), current: "Documents" });
 let selected = null, naming = null;
 function render() {

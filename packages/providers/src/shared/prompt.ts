@@ -1,4 +1,4 @@
-import type { AxElement, CoordinateSpace, DrivingMode, Frame, Observation } from "@anydive/protocol";
+import type { AxElement, CoordinateSpace, DrivingMode, Frame, Observation } from "@jumpmaster/protocol";
 
 /**
  * Model-facing text. Kept byte-stable across turns so vendor prompt caches hit.

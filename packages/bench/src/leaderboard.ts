@@ -1,4 +1,4 @@
-import type { ModelCapabilities, StepTiming } from "@anydive/protocol";
+import type { ModelCapabilities, StepTiming } from "@jumpmaster/protocol";
 import { modeLabel, type MachineInfo, type RunRecord } from "./runner.ts";
 import { CANVAS_TASKS } from "./tasks/canvas.ts";
 import { MACOS_TASKS } from "./tasks/macos.ts";
@@ -337,7 +337,7 @@ const L = {
     unrankedTitle: "Not placed (incomplete)",
     foot: (b: Leaderboard) =>
       `Tiers by canvas success: every basic canvas task ran exactly ${b.runsPerTask}× in headless Chrome on fresh seeded data, which anyone can reproduce. Entries in one tier have overlapping 95% intervals (bootstrap over tasks) and are not ranked against each other. "Solved 2/3" and "Solved 3/3" count basic tasks passed in at least 2, and in all ${b.runsPerTask}, runs. Speed is real time with the network included: median time per canvas task, steps over the reference solution's, and median reaction from screen change to correct click (realtime tier). macOS tasks ran on the machine shown in the JSON. Harness ${b.harness}, generated ${b.generatedAt.slice(0, 10)}.`,
-    empty: "No benchmark runs yet. Results appear here after the first `anydive bench run`.",
+    empty: "No benchmark runs yet. Results appear here after the first `jumpmaster bench run`.",
     noneComplete: "No complete rows yet.",
   },
   zh: {
@@ -348,7 +348,7 @@ const L = {
     unrankedTitle: "未分档（记录不完整）",
     foot: (b: Leaderboard) =>
       `按画布成功率分档：每个基础画布任务都在无头 Chrome 里、用新的随机数据恰好跑了 ${b.runsPerTask} 次，任何人都能复现。同一档内各行的 95% 置信区间（按任务自助法）互相重叠，不排名次。“3 次过 2 次”和“3 次全过”分别是至少 2 次和 ${b.runsPerTask} 次都通过的基础任务数。速度按真实时间计，含网络：画布每题耗时中位数、实际步数除以参考解法步数、实时档里从画面变化到正确点击的反应时间。macOS 任务在 JSON 里记录的机器上跑。评测框架 ${b.harness}，生成于 ${b.generatedAt.slice(0, 10)}。`,
-    empty: "还没有跑分结果。第一次运行 `anydive bench run` 之后会显示在这里。",
+    empty: "还没有跑分结果。第一次运行 `jumpmaster bench run` 之后会显示在这里。",
     noneComplete: "还没有记录完整的行。",
   },
 };

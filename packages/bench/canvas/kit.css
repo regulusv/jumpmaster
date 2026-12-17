@@ -1,4 +1,4 @@
-/* AnyDive practice canvas. Plain, legible, deterministic: no animations, no web fonts. */
+/* Jumpmaster practice canvas. Plain, legible, deterministic: no animations, no web fonts. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { font: 15px/1.4 -apple-system, "Helvetica Neue", Arial, "Noto Sans CJK SC", sans-serif; color: #1d1d1f; background: #f5f5f7; }

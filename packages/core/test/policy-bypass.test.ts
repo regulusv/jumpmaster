@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ActionInput, SessionEvent } from "@anydive/protocol";
-import { ActionSchema } from "@anydive/protocol";
+import type { ActionInput, SessionEvent } from "@jumpmaster/protocol";
+import { ActionSchema } from "@jumpmaster/protocol";
 import { PolicyEngine, type Confirmer } from "../src/index.ts";
 import { el, mailDesktop, makeSession } from "./helpers.ts";
 

@@ -38,4 +38,4 @@ Screen points in the global desktop space, origin top-left of the main display. 
 ← {"jsonrpc":"2.0","method":"event","params":{"type":"emergency_stop","at":1797400000000,"source":"double_escape"}}
 ```
 
-`anydive device serve-fake` serves the fake device over this protocol, which is handy for testing a client. The 1.0 transport carries frames inline; a binary side channel is reserved for 1.x.
+`jumpmaster device serve-fake` serves the fake device over this protocol, which is handy for testing a client. The 1.0 transport carries frames inline; a binary side channel is reserved for 1.x.

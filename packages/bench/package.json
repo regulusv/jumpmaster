@@ -1,9 +1,9 @@
 {
-  "name": "@anydive/bench",
+  "name": "@jumpmaster/bench",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@anydive/protocol": "workspace:*", "@anydive/core": "workspace:*", "@anydive/device": "workspace:*", "@anydive/providers": "workspace:*" }
+  "dependencies": { "@jumpmaster/protocol": "workspace:*", "@jumpmaster/core": "workspace:*", "@jumpmaster/device": "workspace:*", "@jumpmaster/providers": "workspace:*" }
 }

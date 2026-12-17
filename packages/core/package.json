@@ -1,5 +1,5 @@
 {
-  "name": "@anydive/core",
+  "name": "@jumpmaster/core",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
@@ -8,12 +8,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@anydive/protocol": "workspace:*",
+    "@jumpmaster/protocol": "workspace:*",
     "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@anydive/device": "workspace:*",
-    "@anydive/providers": "workspace:*"
+    "@jumpmaster/device": "workspace:*",
+    "@jumpmaster/providers": "workspace:*"
   }
 }

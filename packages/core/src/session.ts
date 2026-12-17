@@ -22,7 +22,7 @@ import {
   type Target,
   type Usage,
   type VendorSafetySignal,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { fromScreen, regionToScreen } from "./coords.ts";
 import { costOf, type Pricing } from "./cost.ts";
 import type { PolicyEngine } from "./policy.ts";

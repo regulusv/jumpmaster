@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
-import type { Confirmer, ConfirmRequest } from "@anydive/core";
-import { describeAction, type SessionEvent } from "@anydive/protocol";
+import type { Confirmer, ConfirmRequest } from "@jumpmaster/core";
+import { describeAction, type SessionEvent } from "@jumpmaster/protocol";
 
 /** Terminal UI: event printer and confirmer. Plain text, no colors when not a TTY. */
 

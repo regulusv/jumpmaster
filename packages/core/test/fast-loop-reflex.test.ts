@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ActionSchema, normalizeKey } from "@anydive/protocol";
-import { ScriptedPilot } from "@anydive/providers";
+import { ActionSchema, normalizeKey } from "@jumpmaster/protocol";
+import { ScriptedPilot } from "@jumpmaster/providers";
 import { matchReflex, REFLEX_NAMES } from "../src/index.ts";
 import { el, mailDesktop, makeSession } from "./helpers.ts";
 

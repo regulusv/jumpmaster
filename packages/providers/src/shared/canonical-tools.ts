@@ -1,4 +1,4 @@
-import { ActionSchema, parseKeyCombo, type Action, type CoordinateSpace, type Target } from "@anydive/protocol";
+import { ActionSchema, parseKeyCombo, type Action, type CoordinateSpace, type Target } from "@jumpmaster/protocol";
 
 /**
  * Canonical action tools for models without a native computer-use tool (vision and text modes).

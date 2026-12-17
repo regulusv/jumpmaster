@@ -9,11 +9,11 @@ const root = new URL("..", import.meta.url).pathname;
 /** Allowed bare imports per source tree (node:* builtins and relative imports are always fine). */
 const RULES = {
   "packages/protocol/src": ["zod"],
-  "packages/core/src": ["@anydive/protocol", "zod", "smol-toml"],
-  "packages/device/src": ["@anydive/protocol", "playwright-core"],
-  "packages/providers/src": ["@anydive/protocol", "@anthropic-ai/sdk", "openai", "@google/genai", "zod"],
-  "packages/bench/src": ["@anydive/protocol", "@anydive/core", "@anydive/device", "@anydive/providers"],
-  "apps/cli/src": ["@anydive/protocol", "@anydive/core", "@anydive/device", "@anydive/providers", "@anydive/bench", "commander"],
+  "packages/core/src": ["@jumpmaster/protocol", "zod", "smol-toml"],
+  "packages/device/src": ["@jumpmaster/protocol", "playwright-core"],
+  "packages/providers/src": ["@jumpmaster/protocol", "@anthropic-ai/sdk", "openai", "@google/genai", "zod"],
+  "packages/bench/src": ["@jumpmaster/protocol", "@jumpmaster/core", "@jumpmaster/device", "@jumpmaster/providers"],
+  "apps/cli/src": ["@jumpmaster/protocol", "@jumpmaster/core", "@jumpmaster/device", "@jumpmaster/providers", "@jumpmaster/bench", "commander"],
 };
 
 const IMPORT_RE = /(?:^|\s)(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|^\s*import\s*["']([^"']+)["']/gm;

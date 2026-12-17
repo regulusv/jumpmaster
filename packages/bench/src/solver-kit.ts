@@ -1,4 +1,4 @@
-import type { ActionInput, AxElement, Observation, Target, TurnInput } from "@anydive/protocol";
+import type { ActionInput, AxElement, Observation, Target, TurnInput } from "@jumpmaster/protocol";
 import type { SolveFn } from "./types.ts";
 import type { Variant } from "./variants.ts";
 

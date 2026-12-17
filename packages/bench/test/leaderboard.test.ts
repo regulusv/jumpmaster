@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ModelRegistry } from "@anydive/providers";
+import { ModelRegistry } from "@jumpmaster/providers";
 import { assignTiers, buildLeaderboard, CANVAS_TASKS, clusteredInterval, REALTIME_TASKS, estimateRound, latencySegments, LeaderboardError, MACOS_TASKS, plainText, renderMarkdown, spliceReadme, type RunRecord } from "../src/index.ts";
 
 const rec = (model: string, task: string, run: number, pass: boolean, extra: Partial<RunRecord> = {}): RunRecord => ({
@@ -174,7 +174,7 @@ describe("estimate and helpers", () => {
   });
 
   it("reads TextEdit RTF as plain text for the macOS judges", () => {
-    const rtf = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2822\n{\\fonttbl\\f0\\fswiss\\fcharset0 Helvetica;}\n{\\colortbl;\\red255\\green255\\blue255;}\n\\pard\\tx560\\f0\\fs24 \\cf0 Hello from AnyDive}";
-    expect(plainText(rtf)).toBe("Hello from AnyDive");
+    const rtf = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2822\n{\\fonttbl\\f0\\fswiss\\fcharset0 Helvetica;}\n{\\colortbl;\\red255\\green255\\blue255;}\n\\pard\\tx560\\f0\\fs24 \\cf0 Hello from Jumpmaster}";
+    expect(plainText(rtf)).toBe("Hello from Jumpmaster");
   });
 });

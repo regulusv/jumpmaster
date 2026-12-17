@@ -10,7 +10,7 @@ import {
   type PilotOptions,
   type TurnInput,
   type VendorSafetySignal,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { environmentLine, systemPrompt } from "./shared/prompt.ts";
 
 /**

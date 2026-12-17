@@ -2,7 +2,7 @@
 
 Thanks for helping. The most useful contributions right now:
 
-1. **Benchmark runs** on models and hardware we don't have (`anydive bench run`, then open a PR with the records folder).
+1. **Benchmark runs** on models and hardware we don't have (`jumpmaster bench run`, then open a PR with the records folder).
 2. **Adapters** and capability descriptors for more models (see [docs/adding-a-model.md](docs/adding-a-model.md)).
 3. **Tasks** for the next harness version: a canvas page, a judge that reads end state, and a reference solution.
 4. **The macOS helper**: testing on different macOS versions and display setups.
@@ -12,7 +12,7 @@ Thanks for helping. The most useful contributions right now:
 ```sh
 pnpm install
 pnpm check        # import boundaries, typecheck, tests (needs Chrome for the canvas tests)
-pnpm anydive bench verify
+pnpm jumpmaster bench verify
 ```
 
 - TypeScript runs directly through Node's type stripping: use `.ts` import extensions and only erasable syntax (no enums, no parameter properties).

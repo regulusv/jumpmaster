@@ -1,16 +1,16 @@
 {
-  "name": "anydive",
+  "name": "jumpmaster",
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "bin": { "anydive": "./bin/anydive.mjs" },
+  "bin": { "jumpmaster": "./bin/jumpmaster.mjs" },
   "dependencies": {
-    "@anydive/protocol": "workspace:*",
-    "@anydive/core": "workspace:*",
-    "@anydive/device": "workspace:*",
-    "@anydive/providers": "workspace:*",
-    "@anydive/bench": "workspace:*",
+    "@jumpmaster/protocol": "workspace:*",
+    "@jumpmaster/core": "workspace:*",
+    "@jumpmaster/device": "workspace:*",
+    "@jumpmaster/providers": "workspace:*",
+    "@jumpmaster/bench": "workspace:*",
     "commander": "15.1.0"
   }
 }

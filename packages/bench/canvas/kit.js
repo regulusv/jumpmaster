@@ -1,11 +1,11 @@
-// AnyDive practice canvas helpers. Each page keeps its observable state in window.__state;
+// Jumpmaster practice canvas helpers. Each page keeps its observable state in window.__state;
 // judges read it after a run. Models never see this object.
 window.__state = window.__state || {};
 window.__events = [];
 // Every run gets a fresh browser profile, so localStorage starts empty. Within a run it survives
 // reloads: refreshing a page must not undo what the model did (a real server would remember too).
-const STATE_KEY = "anydive:state:" + location.pathname + location.search;
-const JOURNAL_KEY = "anydive:journal";
+const STATE_KEY = "jumpmaster:state:" + location.pathname + location.search;
+const JOURNAL_KEY = "jumpmaster:journal";
 function journal() { try { return JSON.parse(localStorage.getItem(JOURNAL_KEY) || "[]"); } catch { return []; } }
 function log(type, data) {
   const e = { type, data, t: Date.now(), page: location.pathname };

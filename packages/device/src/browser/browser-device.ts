@@ -21,7 +21,7 @@ import {
   type WaitStableOptions,
   type WaitStableResult,
   keysAllowedInSecureField,
-} from "@anydive/protocol";
+} from "@jumpmaster/protocol";
 import { DeviceEventEmitter } from "../emitter.ts";
 import { fitWithin } from "../raster.ts";
 import {
@@ -41,12 +41,12 @@ import {
  */
 
 export interface BrowserDeviceOptions {
-  /** Chrome/Chromium binary. Defaults to $ANYDIVE_CHROME, then common install paths. */
+  /** Chrome/Chromium binary. Defaults to $JUMPMASTER_CHROME, then common install paths. */
   executablePath?: string;
   headless?: boolean;
   width?: number;
   height?: number;
-  /** Serve local directories at fake origins, e.g. { "http://practice.anydive.test": "/path/to/pages" }. */
+  /** Serve local directories at fake origins, e.g. { "http://practice.jumpmaster.test": "/path/to/pages" }. */
   sites?: Record<string, string>;
   startUrl?: string;
   /** Hostnames treated like blocklisted apps: never operated. */
@@ -70,7 +70,7 @@ const CHROME_PATHS = [
 ];
 
 export function findChrome(): string | undefined {
-  const env = process.env.ANYDIVE_CHROME;
+  const env = process.env.JUMPMASTER_CHROME;
   if (env && existsSync(env)) return env;
   return CHROME_PATHS.find((p) => existsSync(p));
 }
@@ -203,7 +203,7 @@ export class BrowserDevice implements Device {
   static async launch(opts: BrowserDeviceOptions = {}): Promise<BrowserDevice> {
     const executablePath = opts.executablePath ?? findChrome();
     if (!executablePath)
-      throw new Error("No Chrome/Chromium found. Install Google Chrome or set ANYDIVE_CHROME to the browser binary.");
+      throw new Error("No Chrome/Chromium found. Install Google Chrome or set JUMPMASTER_CHROME to the browser binary.");
     const browser = await chromium.launch({
       executablePath,
       headless: opts.headless ?? true,
@@ -457,7 +457,7 @@ export class BrowserDevice implements Device {
           return { ok: true };
         case "clear_annotations":
           await this.page.evaluate(() => {
-            for (const el of Array.from(document.querySelectorAll("[data-anydive-overlay]"))) el.remove();
+            for (const el of Array.from(document.querySelectorAll("[data-jumpmaster-overlay]"))) el.remove();
           });
           return { ok: true };
       }

@@ -5,7 +5,7 @@
 <body><header class="app"><h1>Corner Shop</h1><input type="search" id="q" placeholder="Search products" aria-label="Search products" autocomplete="off"><span id="sort-slot" class="row"></span></header>
 <main><div class="layout"><div class="grid" id="grid"></div><aside class="card cart" aria-label="Cart"><h2 style="margin-top:0">Cart</h2><div id="lines"></div><p id="total" class="price"></p><button class="primary" id="checkout">Checkout</button></aside></div></main>
 <script>
-const V = AnyDiveVariants.forPage("T12").page;
+const V = JumpmasterVariants.forPage("T12").page;
 const p = params();
 const products = V.products;
 __state = persistent({ cart: { ...V.cart }, query: "", sort: "Featured", checkedOut: false });

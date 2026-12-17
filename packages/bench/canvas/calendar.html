@@ -10,7 +10,7 @@ dialog{border:1px solid #b0b0b8;border-radius:10px;padding:16px;width:380px;over
   <div id="day-slot"></div><div id="start-slot"></div><div id="dur-slot"></div>
   <div class="row" style="margin-top:14px"><button class="primary" id="save">Save</button><button id="cancel">Cancel</button></div></dialog>
 <script>
-const V = AnyDiveVariants.forPage("T20").page;
+const V = JumpmasterVariants.forPage("T20").page;
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const hours = [9, 10, 11, 12, 13, 14, 15, 16, 17];
 const times = hours.flatMap((h) => [h + ":00", h + ":30"]).slice(0, -1);

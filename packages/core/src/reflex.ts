@@ -1,4 +1,4 @@
-import type { Action } from "@anydive/protocol";
+import type { Action } from "@jumpmaster/protocol";
 
 /**
  * Local reflexes: short commands that need no judgement ("scroll down", "copy", "切换窗口") map

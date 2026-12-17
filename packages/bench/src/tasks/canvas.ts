@@ -1,7 +1,7 @@
 import { at, click, done, drag, find, findAll, key, lit, scroll, turns, type, typeInto } from "../solver-kit.ts";
 import { fail, pass, type BenchTask, type JudgeContext, type JudgeResult } from "../types.ts";
 import type { Variant } from "../variants.ts";
-import type { ActionInput, Observation } from "@anydive/protocol";
+import type { ActionInput, Observation } from "@jumpmaster/protocol";
 
 /**
  * The 24 practice-canvas tasks of the basic tier. They run in headless Chrome against pages in

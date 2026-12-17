@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { findChrome, JsonRpcDevice } from "@anydive/device";
-import { parseConfig } from "@anydive/core";
+import { findChrome, JsonRpcDevice } from "@jumpmaster/device";
+import { parseConfig } from "@jumpmaster/core";
 import { stopSwitchProblem } from "../src/assemble.ts";
 import { parseSeedsFile } from "../src/main.ts";
 import { answerApproves, takeoverLine } from "../src/tty.ts";
 
 const run = promisify(execFile);
-const BIN = new URL("../bin/anydive.mjs", import.meta.url).pathname;
+const BIN = new URL("../bin/jumpmaster.mjs", import.meta.url).pathname;
 const env = { ...process.env, ANTHROPIC_API_KEY: "", NO_COLOR: "1" };
 
-describe("anydive CLI", () => {
+describe("jumpmaster CLI", () => {
   it("lists the 30 basic and 8 realtime tasks, with seed-1 instructions", async () => {
     const { stdout } = await run("node", [BIN, "bench", "list"], { env });
     const lines = stdout.trim().split("\n");
@@ -24,7 +24,7 @@ describe("anydive CLI", () => {
   });
 
   it("fails clearly without an API key", async () => {
-    const cfg = join(await mkdtemp(join(tmpdir(), "anydive-")), "none.toml");
+    const cfg = join(await mkdtemp(join(tmpdir(), "jumpmaster-")), "none.toml");
     await expect(run("node", [BIN, "-c", cfg, "run", "-d", "fake", "hello"], { env })).rejects.toMatchObject({
       stderr: expect.stringContaining("needs ANTHROPIC_API_KEY"),
     });
@@ -40,7 +40,7 @@ describe("anydive CLI", () => {
   });
 
   it.skipIf(!findChrome())("runs a benchmark round with the reference pseudo-model and builds a leaderboard", async () => {
-    const out = await mkdtemp(join(tmpdir(), "anydive-runs-"));
+    const out = await mkdtemp(join(tmpdir(), "jumpmaster-runs-"));
     const args = ["bench", "run", "-m", "mock:reference", "--tasks", "T05,T17", "--runs", "1", "--seed", "42", "--out", out];
     const { stdout } = await run("node", [BIN, ...args], { env, timeout: 90_000 });
     expect(stdout).toContain("mock:reference");
@@ -52,7 +52,7 @@ describe("anydive CLI", () => {
     expect(records).toHaveLength(2);
     // The seed is in the record, and --seed replays the same data.
     expect(records.map((r) => r.seedSet)).toEqual(["public", "public"]);
-    const again = await mkdtemp(join(tmpdir(), "anydive-runs-"));
+    const again = await mkdtemp(join(tmpdir(), "jumpmaster-runs-"));
     await run("node", [BIN, ...args.slice(0, -1), again], { env, timeout: 90_000 });
     const seeds2 = (await readFile(join(again, "records.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l).seed);
     expect(seeds2).toEqual(records.map((r) => r.seed));

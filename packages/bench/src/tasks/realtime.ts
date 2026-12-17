@@ -1,5 +1,5 @@
-import type { HumanScript } from "@anydive/device";
-import { rectCenter, rectContains, type ActionInput } from "@anydive/protocol";
+import type { HumanScript } from "@jumpmaster/device";
+import { rectCenter, rectContains, type ActionInput } from "@jumpmaster/protocol";
 import { at, click, drag, find, findAll, key, typeInto, wait } from "../solver-kit.ts";
 import { stepTimingsOf } from "../runner.ts";
 import { fail, pass, type BenchTask, type JudgeContext, type JudgeResult, type SolveFn } from "../types.ts";

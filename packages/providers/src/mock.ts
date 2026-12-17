@@ -1,4 +1,4 @@
-import { ActionSchema, type Action, type ActionInput, type DrivingMode, type Observation, type Pilot, type PilotEvent, type TurnInput } from "@anydive/protocol";
+import { ActionSchema, type Action, type ActionInput, type DrivingMode, type Observation, type Pilot, type PilotEvent, type TurnInput } from "@jumpmaster/protocol";
 
 /**
  * Mock pilots for tests, demos and benchmark self-checks. No network, no keys.

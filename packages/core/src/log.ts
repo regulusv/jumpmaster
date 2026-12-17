@@ -1,6 +1,6 @@
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { join } from "node:path";
-import type { SessionEvent } from "@anydive/protocol";
+import type { SessionEvent } from "@jumpmaster/protocol";
 
 /** Append-only JSONL event log. Never contains image data (events carry none by construction). */
 export class JsonlLogger {
