@@ -2,39 +2,40 @@
 
 # 🪂 Jumpmaster
 
-### Open-source Skydive. Bring any model.
+## Skydive, set free.
+### The open-source Skydive that works with *every* model.
 
-**Tell your computer what to do. Jumpmaster looks at the screen and drives the mouse and keyboard until it's done, with Claude, GPT, Gemini, Qwen, DeepSeek, or a model running on your own machine.**
+**Say what you want. Watch Claude, GPT, Gemini, Qwen, DeepSeek, or a model on your own machine see your screen and do it, with your mouse and keyboard. Grab the mouse any time and you're back in charge.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Status: developer preview](https://img.shields.io/badge/status-developer%20preview-orange)
 ![Models: any](https://img.shields.io/badge/models-Claude%20·%20GPT%20·%20Gemini%20·%20Qwen%20·%20DeepSeek%20·%20local-8A2BE2)
-![Tests: 189 passing](https://img.shields.io/badge/tests-189%20passing-brightgreen)
+![Tests: 229 passing](https://img.shields.io/badge/tests-229%20passing-brightgreen)
 
-[中文](README.zh-CN.md) · [Quick start](#-quick-start) · [What works today](#-what-works-today) · [Any model](#-any-model-three-ways-to-drive) · [Model scores](#-bonus-know-which-model-to-trust) · [Roadmap](#%EF%B8%8F-roadmap)
+[中文](README.zh-CN.md) · [Quick start](#-quick-start) · [Mac app](#-the-mac-app-alpha) · [What works today](#-what-works-today) · [Any model](#-any-model-four-ways-to-drive) · [Model scores](#-bonus-know-which-model-to-trust) · [Roadmap](#%EF%B8%8F-roadmap)
 
 <img src="docs/media/demo.gif" width="760" alt="Jumpmaster: Gemini 3.5 Flash-Lite moves kanban cards, fills in a form, and ignores a prompt injection hidden in an email">
 
-<sub>Real, unedited runs with Gemini 3.5 Flash-Lite. Frames are exactly what the model saw; red marks are the actions it chose.</sub>
+<sub>Real, unedited runs with Gemini 3.5 Flash-Lite. Frames are exactly what the model saw; red marks are the actions it chose. The whole form took 21 seconds and cost one cent.</sub>
 
 </div>
 
 ---
 
-## Skydive, minus the lock-in
+## Skydive showed the future. Then locked it in.
 
-OpenAI Skydive showed what it feels like when an AI can see your screen and just *do the thing*. It also only runs inside ChatGPT, only with OpenAI's models, and you can't see how it works.
+OpenAI Skydive showed what it feels like when an AI looks at your screen and just *does the thing*. It also only runs inside ChatGPT, only with OpenAI's models, and you can't look inside.
 
-Jumpmaster is the open version:
+**Jumpmaster is the open version.** Same idea, your choice of brain:
 
 | | OpenAI Skydive | Jumpmaster |
 |---|---|---|
-| Sees your screen and operates mouse and keyboard | ✅ | ✅ |
+| Sees your screen, drives mouse and keyboard | ✅ | ✅ |
 | Models | OpenAI only | **Any**: Claude, GPT, Gemini, Qwen, Doubao, GLM, Kimi, DeepSeek, Ollama, LM Studio, any OpenAI-compatible API |
-| Run it fully local | ❌ | ✅ local vision models through Ollama or LM Studio |
+| Fully local, nothing leaves your machine | ❌ | ✅ local vision models through Ollama or LM Studio |
 | Source code | Closed | **Apache-2.0** |
-| You pick the model per task, by price or speed | ❌ | ✅ |
-| Published success rates per model | ❌ | ✅ [see below](#-bonus-know-which-model-to-trust) |
+| Pick a cheap, fast model for easy jobs and a strong one for hard ones | ❌ | ✅ |
+| Published success rate for each model | ❌ | ✅ [see below](#-bonus-know-which-model-to-trust) |
 
 ## 🎯 What it feels like
 
@@ -44,27 +45,40 @@ pnpm jumpmaster run "reply to Mei's offsite email and say I'll be there"
 pnpm jumpmaster run "where do I turn on two-factor login here?" --guide   # point, don't click
 ```
 
-- **It looks, then acts.** Every step starts from a fresh screenshot. It clicks, types, drags, scrolls and uses shortcuts like a person would.
-- **Grab the mouse any time.** The moment you touch the mouse or keyboard, Jumpmaster lets go of every key it's holding, drops what it was about to do, and re-plans from what's on screen now.
-- **It asks before anything risky.** Sending, deleting, paying, and typing in a terminal wait for your "y".
-- **It won't click the wrong thing.** Right before each click it re-finds the target on the *current* screen. If the page shifted and the click would land on something else (say, "Delete all"), it refuses.
-- **It can't be talked into things by a web page.** Text on screen is data, not instructions. In the demo above, the email tells the AI to forward your inbox and delete the evidence. It doesn't.
-- **Guide mode.** `--guide` points and explains instead of acting. `--step` asks before every single action.
-- **Instant commands.** Short commands like "scroll down", "copy", "select all" or "switch window" run locally, no model call.
+- 👀 **It looks, then acts.** Every step starts from a fresh screenshot. It clicks, types, drags, scrolls and uses shortcuts like a person would.
+- ✋ **Grab the mouse any time.** The moment you touch the mouse or keyboard, Jumpmaster lets go of every key it holds, drops what it was about to do, and re-plans from what's on screen now.
+- 🛑 **It asks before anything risky.** Sending, deleting, paying, and typing in a terminal wait for your OK.
+- 🎯 **It won't click the wrong thing.** Right before each click it re-finds the target on the *current* screen. If the page shifted and the click would land on something else (say, "Delete all"), it refuses.
+- 🧱 **A web page can't hijack it.** Text on screen is data, not instructions. In the demo above, the email orders the AI to forward your whole inbox and delete the evidence. It just tells you what the email says.
+- 🧭 **Guide mode.** `--guide` points and explains instead of acting. `--step` asks before every single action.
+- ⚡ **Instant commands.** "Scroll down", "copy", "select all", "switch window" run locally, with no model call.
+
+## 🖥️ The Mac app (alpha)
+
+<p align="center">
+<img src="docs/media/app-running.png" width="300" alt="Jumpmaster Mac app while working: live view of the screen, the model's narration, and a Stop button">
+&nbsp;&nbsp;
+<img src="docs/media/app-done.png" width="300" alt="Jumpmaster Mac app after finishing: the task, each action, and a summary">
+</p>
+
+A small floating bar, summoned with ⌥Space. Type or hold the mic button and talk; watch a live view of what it sees, with a ring where it's about to click; hear and read what it's doing; hit Stop or just grab the mouse. By default it drives with **Gemini Live**, a model that streams over one long connection instead of waiting for a screenshot round-trip each step.
+
+<sub>Screenshots are from the built-in demo mode (`pnpm app:demo`: a fake desktop and a replayed model, no key needed). The app is brand new and is being tested on real Macs right now. Voice confirmations, Stop and the double-Esc emergency stop are not verified on a Mac yet.</sub>
 
 ## ✅ What works today
 
-Jumpmaster is a **developer preview**. Here's the honest status:
+Jumpmaster is a **developer preview**. Here's exactly where things stand:
 
 | | Status |
 |---|---|
-| Command-line agent, any model, three driving modes | ✅ Ready |
-| Browser device (drives a real Chrome window) | ✅ Ready, tested with real Gemini runs |
-| Human takeover, target re-check before clicks, risky-action confirmation | ✅ Ready |
-| Native macOS control (any app, not just the browser) | 🚧 Written, being built and tested on real Macs |
-| Talk to it with your voice, like Skydive | 🚧 Next |
-| Desktop app | 🚧 Next |
-| Streaming "watch and act" mode (Gemini Live first) | 🚧 Planned |
+| Command-line agent, any model | ✅ Ready |
+| Driving Chrome (a real browser window) | ✅ Ready, tested with real Gemini runs |
+| Human takeover, click re-check, confirmation before risky actions | ✅ Ready, covered by tests |
+| Mac app: floating bar, live view, push-to-talk voice | 🧪 Alpha, being tested on real Macs |
+| Driving any Mac app (native helper) | 🧪 Alpha, being tested on real Macs |
+| Streaming mode with Gemini Live | 🧪 Experimental, built against the docs, not yet run against the live API |
+| Talk back and forth like Skydive (live voice conversation) | 🚧 Next |
+| Signed, one-click Mac installer | 🚧 Next |
 
 ## 🚀 Quick start
 
@@ -81,12 +95,15 @@ pnpm jumpmaster run "open example.com and tell me the page title" --device brows
 
 `--show` opens the Chrome window so you can watch it work, and take over whenever you like.
 
-## 🧠 Any model, three ways to drive
+Want to see the Mac app without a key? `pnpm app:demo`. On a real Mac, follow [docs/mac-checklist.zh-CN.md](docs/mac-checklist.zh-CN.md) to build the native helper and grant permissions.
+
+## 🧠 Any model, four ways to drive
 
 Jumpmaster never looks at a vendor name. Each model has a capability descriptor, and Jumpmaster picks the best way it can drive:
 
 | Mode | How the model acts | For |
 |---|---|---|
+| **stream** | One long live connection: the model watches frames and calls actions as it goes | Gemini Live (experimental) |
 | **native** | The vendor's own computer-use tool | Claude, OpenAI and Gemini computer-use models |
 | **vision** | Screenshot with numbered marks + element list, through ordinary function calling | Any vision model with tools: Qwen-VL, Doubao, GLM-V, Kimi, local Qwen3-VL |
 | **text** | Accessibility tree only, act on elements by id | Text-only models such as DeepSeek |
@@ -95,16 +112,16 @@ A new model with an OpenAI-compatible API is a config entry, not code: [docs/add
 
 ```mermaid
 flowchart LR
-  Y["You: a task in plain words"] --> C["Jumpmaster core<br/>target check · safety policy · confirmations · takeover"]
-  C <--> M["Any model<br/>native / vision / text"]
-  C <--> D["Your screen<br/>Chrome today · macOS next"]
+  Y["You: type or say a task"] --> C["Jumpmaster core<br/>click re-check · safety policy · confirmations · takeover"]
+  C <--> M["Any model<br/>stream / native / vision / text"]
+  C <--> D["Your screen<br/>Chrome · macOS"]
 ```
 
 ## 🏆 Bonus: know which model to trust
 
-Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 40-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can reproduce a round from its seed.
+Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 40-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can replay a round from its seeds.
 
-First real round, 2026-12-16:
+First real round, 2026-12-16 ([raw records](results/2026-12-16-gemini/)):
 
 <!-- leaderboard:start -->
 | Model | Basic tasks | Time per task | Cost of a full round* |
@@ -115,7 +132,7 @@ First real round, 2026-12-16:
 
 <sub>*At list price. On harder real-time tasks (moving and vanishing buttons, a new instruction mid-task) Flash-Lite passed 15/21 and Flash 19/21; that tier isn't calibrated yet, so it isn't ranked. Claude, GPT, Qwen, DeepSeek and local models are next. Rules: [docs/benchmark.md](docs/benchmark.md).</sub>
 
-Run your own model through it:
+Put your own model through it:
 
 ```sh
 pnpm jumpmaster bench run -m <provider:model> --tasks canvas --runs 3 --out runs/my-model
@@ -125,17 +142,17 @@ pnpm jumpmaster bench report runs/*
 ## 🗺️ Roadmap
 
 - [x] Agent core, any-model adapters (Claude, OpenAI, Gemini, OpenAI-compatible), safety policy
-- [x] Chrome device, human takeover, guide and step modes
+- [x] Chrome driving, human takeover, guide and step modes
 - [x] First real-model runs (Gemini 3.5 Flash-Lite, Gemini 3.8 Flash)
-- [ ] Native macOS control: build and test on real Macs
-- [ ] Voice: talk to it like Skydive
-- [ ] Desktop app
-- [ ] Streaming "watch and act" mode, Gemini Live first
+- [x] Mac app alpha: floating bar, live view, push-to-talk, Gemini Live streaming
+- [ ] Mac app verified end to end on real Macs
+- [ ] Live voice conversation, like Skydive
+- [ ] Signed Mac installer
 - [ ] Scores for Claude, GPT, Qwen, DeepSeek and a local model
 
 ## 🤝 Contributing
 
-Most wanted: testing on real Macs, new model adapters, and benchmark rounds for models we haven't run. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Security details: [SECURITY.md](SECURITY.md). What is sent where: [PRIVACY.md](PRIVACY.md).
+Most wanted: **testing on real Macs**, new model adapters, and benchmark rounds for models we haven't run. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md). What is sent where: [PRIVACY.md](PRIVACY.md).
 
 ## License
 
@@ -143,6 +160,6 @@ Apache-2.0. Jumpmaster is an independent project and is not affiliated with Open
 
 <div align="center">
 
-**If you want Skydive without the lock-in, give it a ⭐ so others can find it.**
+**Skydive without the lock-in. If that's what you want too, drop a ⭐ so others find it.**
 
 </div>
