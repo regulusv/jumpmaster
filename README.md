@@ -2,8 +2,8 @@
 
 # 🪂 Jumpmaster
 
-## Skydive, set free.
-### The open-source Skydive that works with *every* model.
+## Let any AI drive your computer.
+### An open-source alternative to OpenAI Skydive that works with *every* model.
 
 **Say what you want. Watch Claude, GPT, Gemini, Qwen, DeepSeek, or a model on your own machine see your screen and do it, with your mouse and keyboard. Grab the mouse any time and you're back in charge.**
 
@@ -22,11 +22,11 @@
 
 ---
 
-## Skydive showed the future. Then locked it in.
+## The idea is great. The lock-in isn't.
 
 OpenAI Skydive showed what it feels like when an AI looks at your screen and just *does the thing*. It also only runs inside ChatGPT, only with OpenAI's models, and you can't look inside.
 
-**Jumpmaster is the open version.** Same idea, your choice of brain:
+**Jumpmaster is an open alternative.** Same idea, your choice of brain:
 
 | | OpenAI Skydive | Jumpmaster |
 |---|---|---|
@@ -119,7 +119,7 @@ flowchart LR
 
 ## 🏆 Bonus: know which model to trust
 
-Every Skydive clone says "works with any model." Jumpmaster also tells you **how well**. It ships with a 40-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can replay a round from its seeds.
+Plenty of computer-use agents say "works with any model." Jumpmaster also tells you **how well**. It ships with a 40-task benchmark: each task runs 3 times on fresh random data, and a judge checks the end state instead of trusting what the model says it did. Anyone can replay a round from its seeds.
 
 First real round, 2026-12-16 ([raw records](results/2026-12-16-gemini/)):
 
@@ -156,10 +156,12 @@ Most wanted: **testing on real Macs**, new model adapters, and benchmark rounds 
 
 ## License
 
-Apache-2.0. Jumpmaster is an independent project and is not affiliated with OpenAI. "Skydive" is used only to describe what this project is an open alternative to.
+Apache-2.0.
+
+Jumpmaster is an independent open-source project. It is not affiliated with, endorsed by, or sponsored by OpenAI. Skydive, ChatGPT and OpenAI are trademarks of OpenAI. They are mentioned only to describe what this project is an alternative to. All other product names and trademarks belong to their owners.
 
 <div align="center">
 
-**Skydive without the lock-in. If that's what you want too, drop a ⭐ so others find it.**
+**Any model. Your screen. No lock-in. If that's what you want too, drop a ⭐ so others find it.**
 
 </div>
